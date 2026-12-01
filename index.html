@@ -4173,15 +4173,13 @@ setTimeout(()=>{ try{ if(CFG.wxl){ delete CFG.wxl.radar; delete CFG.wxl.sat; } c
 /*  AERONAUTICAL CHART (ICAO): airspace, restricted / prohibited / danger areas, FIR / CTA / TMA / CTR,       */
 /*  navaids, VFR reporting points, obstacles, airports (openAIP data), MEF numbers and lat/lon grid          */
 /* ========================================================================== */
-Object.assign(LAYERS,{aero:{g:'aero',name:'Aeronautical chart (ICAO)',url:'https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Base/MapServer/tile/{z}/{y}/{x}',sub:'',max:13,attr:'Base © Esri, HERE, Garmin · Aeronautical data © openAIP (CC BY-NC 4.0)',fb:['esriTopo','otm']}});
-LGROUPS.unshift(['aero','Aeronautical']);
 const AERO_CC=['uz','kz','kg','tj','tm','af'], AERO_L=['asp','nav','rpp','obs','apt'];
 const AERO={asp:[],nav:[],rpp:[],obs:[],apt:[],meta:null,busy:false,prog:'',err:''};
 const ADB={db:null,open(){ if(this.db) return Promise.resolve(this.db); return new Promise((res,rej)=>{ const r=indexedDB.open('fmn-aero',1); r.onupgradeneeded=()=>r.result.createObjectStore('d'); r.onsuccess=()=>{ this.db=r.result; res(this.db); }; r.onerror=()=>rej(r.error); }); },
   async put(k,v){ const db=await this.open(); return new Promise((res,rej)=>{ const tx=db.transaction('d','readwrite'); tx.objectStore('d').put(v,k); tx.oncomplete=res; tx.onerror=()=>rej(tx.error); }); },
   async get(k){ const db=await this.open(); return new Promise(res=>{ const q=db.transaction('d').objectStore('d').get(k); q.onsuccess=()=>res(q.result); q.onerror=()=>res(null); }); }};
 const aeroCfg=()=>{ if(!CFG.aero) CFG.aero={asp:true,lbl:true,mef:true,grid:true,nav:true,rpp:true,obs:true,apt:true,all:false,warn:true}; return CFG.aero; };
-const aeroOn=()=>CFG.layer==='aero'||aeroCfg().all;
+const aeroOn=()=>aeroCfg().all;
 /* --- reading openAIP and other files --- */
 const ASP_T={0:'OTH',1:'R',2:'D',3:'P',4:'CTR',5:'TMZ',6:'RMZ',7:'TMA',8:'TRA',9:'TSA',10:'FIR',11:'UIR',12:'ADIZ',13:'ATZ',14:'MATZ',15:'AWY',16:'MTR',17:'ALERT',18:'WARN',19:'PROT',20:'HTZ',21:'GLD',22:'TRP',23:'TIZ',24:'TIA',25:'MTA',26:'CTA',27:'ACC',28:'SPORT',29:'LOR',30:'MRT',31:'TFR',32:'VFR',33:'FIS',34:'LTA',35:'UTA',36:'MCTR'};
 const ASP_S={RESTRICTED:'R',DANGER:'D',PROHIBITED:'P',Q:'D',CONTROL_ZONE:'CTR',TERMINAL_CONTROL_AREA:'TMA',CONTROL_AREA:'CTA',FLIGHT_INFORMATION_REGION:'FIR',AIRWAY:'AWY',GLIDING:'GLD',GP:'P',W:'GLD'};
@@ -4283,7 +4281,7 @@ function aspLabelPt(a){ if(a._lp) return a._lp; let best=null, bd=-1; const R=a.
   const inner=AERO.asp.filter(o=>o!==a&&o.bb[0]>=b[0]&&o.bb[2]<=b[2]&&o.bb[1]>=b[1]&&o.bb[3]<=b[3]&&(o.bb[2]-o.bb[0])*(o.bb[3]-o.bb[1])<(b[2]-b[0])*(b[3]-b[1])*.8);
   for(const ex of [true,false]){ for(let i=0;i<=N;i++) for(let j=0;j<=N;j++){ const la=b[0]+(b[2]-b[0])*(i+.5)/(N+1), lo=b[1]+(b[3]-b[1])*(j+.5)/(N+1); if(!inPoly({lat:la,lon:lo},R)) continue; if(ex&&inner.some(o=>o.rings.some(r=>inPoly({lat:la,lon:lo},r)))) continue; const d=ed(la,lo); if(d>bd){ bd=d; best=[la,lo]; } } if(best) break; }
   a._lp=best||[(b[0]+b[2])/2,(b[1]+b[3])/2]; return a._lp; }
-function aeroDraw(){ gAwy.clearLayers(); gAeroA.clearLayers(); gAeroL.clearLayers(); gAeroP.clearLayers(); gGrid.clearLayers(); const on=aeroOn(), C=aeroCfg(); aeroLabels(CFG.layer==='aero'); if(!on) return;
+function aeroDraw(){ gAwy.clearLayers(); gAeroA.clearLayers(); gAeroL.clearLayers(); gAeroP.clearLayers(); gGrid.clearLayers(); const on=aeroOn(), C=aeroCfg(); aeroLabels(false); if(!on) return;
   const b=map.getBounds().pad(.25), z=map.getZoom();
   if(C.awy!==false&&z>=6) drawAwy(b,z);
   if(C.grid) drawGrid(z); if(C.mef) drawMef(z);
@@ -4342,7 +4340,7 @@ const _rlm=renderLayerMenu; renderLayerMenu=function(){ _rlm(); const m=$('#laye
   const hs=[...m.querySelectorAll('.lm-h')]; const i=hs.findIndex(h=>h.textContent===t('Topographic')); if(i>=0) m.insertBefore(d,hs[i]); else m.appendChild(d); };
 Object.assign(ON,{ aeroT:el=>{ const C=aeroCfg(); C[el.dataset.k]=el.checked; saveCfg(); aeroDraw(); } });
 Object.assign(ACT,{ aeroDl:()=>aeroDownload(), aeroImp:()=>aeroImport() });
-const _setBase=setBase; setBase=function(k){ _setBase(k); aeroDraw(); if(k==='aero'&&!AERO.meta&&!AERO.busy&&navigator.onLine) aeroDownload(); };
+const _setBase=setBase; setBase=function(k){ _setBase(k); aeroDraw(); };
 aeroLoad();
 Object.assign(RU,{'Aeronautical':'Аэронавигационная','Aeronautical chart (ICAO)':'Аэронавигационная карта (ИКАО)','Aeronautical data':'Аэронавигационные данные','Airspace (FIR, CTA, TMA, CTR)':'Воздушное пространство (РПИ, РДС, УВД, диспетч. зоны)','Airspace names and limits':'Названия и границы по высоте',
  'Max elevation figures (MEF)':'Макс. высоты по квадратам (MEF)','Lat/long grid':'Сетка широт и долгот','VFR reporting points':'Пункты обязательных донесений ПВП','Airports & heliports':'Аэродромы и вертодромы','Obstacles':'Препятствия','Warn on entering R / P / D areas':'Предупреждать о входе в зоны R / P / D','Show on every map type':'Показывать на всех видах карты',
@@ -5010,7 +5008,7 @@ function vDl(){ const rows=DLC.rows||[]; let H=`<p class="note">${t('Everything 
 Object.assign(TAB_T,{dl:'Downloads & data'});
 Object.assign(ACT,{ dlOpen:()=>{ ACT.tab({tab:'dl'}); dlRefresh(); }, dlRefresh:()=>dlRefresh() });
 { const _od=ACT.offDelL; ACT.offDelL=async d=>{ await _od(d); delete DLM.maps[d.k]; dlSave(); dlRefresh(); }; }
-{ const f=document.createElement('button'); f.className='fab'; f.id='fabData'; f.dataset.act='dlOpen'; f.setAttribute('aria-label','Downloads & data'); f.innerHTML='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v11M8 10l4 4 4-4"/><path d="M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4"/></svg>'; const a=$('#fabLayers'); if(a) a.insertAdjacentElement('afterend',f); }
+{ const f=document.createElement('button'); f.className='fab'; f.id='fabData'; f.dataset.act='dlq'; f.setAttribute('aria-label','Downloads & data'); f.innerHTML='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v11M8 10l4 4 4-4"/><path d="M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4"/></svg>'; const a=$('#fabLayers'); if(a) a.insertAdjacentElement('afterend',f); }
 { const st=document.createElement('style'); st.textContent=`.dl-r{display:flex;gap:8px;justify-content:space-between;align-items:flex-start;padding:8px 0;border-bottom:1px solid rgba(255,255,255,.08)}.dl-m{flex:1 1 auto;min-width:0}.dl-m small{display:block;opacity:.7;font-size:11.5px;line-height:1.35;margin-top:2px}.dl-x{display:flex;flex-direction:column;align-items:flex-end;gap:4px}.dl-b{font-size:11px;border-radius:10px;padding:2px 8px;white-space:nowrap}.dl-b.ok{background:rgba(76,211,123,.2);color:#4cd37b}.dl-b.warn{background:rgba(240,180,41,.2);color:#f0b429}.dl-b.bad{background:rgba(255,107,107,.2);color:#ff6b6b}`; document.head.appendChild(st); }
 Object.assign(RU,{'Downloads & data':'Загрузки и данные','Scale from (small scale)':'Масштаб от (мелкий)','Scale to (large scale)':'Масштаб до (крупный)','km/px':'км/пикс','m/px':'м/пикс','The map is stored for every scale from the first to the second one, like the sheets of a topographic map: 1:1 000 000 shows the whole country, 1:200 000 a region, 1:50 000 an aerodrome area. The larger the scale, the more tiles.':'Карта сохраняется для всех масштабов от первого до второго. Малые числа — большая территория и мало деталей, большие — малый участок и много деталей.','Everything stored on this device, when it was loaded and where it comes from. Check the dates before every flight.':'Всё, что сохранено на устройстве: когда загружено и откуда. Проверяйте даты перед каждым полётом.','Maps':'Карты','Navigation data':'Навигационные данные','zoom':'масштаб','Date unknown (loaded earlier)':'Дата неизвестна (загружено раньше)','No maps stored — open the layer menu and tap the download icon beside a map.':'Карты не загружены — откройте меню слоёв и нажмите значок загрузки рядом с картой.','{n} d ago':'{n} дн. назад','segments':'участков','AIRAC effective':'AIRAC действует','expired — new cycle':'устарело — новый цикл','current':'актуально','Loaded':'Загружено','airspaces':'зон','navaids':'РНС','reporting points':'точек','obstacles':'препятствий','airports':'аэропортов','Errors':'Ошибки','aerodromes':'аэродромов','points':'точек','Data version':'Версия данных','Last check':'Последняя проверка','Check for updates':'Проверить обновления','State border':'Государственная граница','Built-in outline':'Встроенный контур','Terrain (elevation under routes)':'Рельеф (высоты под маршрутом)','Maximum elevation figures (MEF)':'Максимальные высоты рельефа (MEF)','quadrants':'квадратов','How to verify':'Как проверить достоверность','Airways follow the AIRAC 28-day cycle: an expired cycle is marked red. All data are for planning and training; compare with the current official AIP before flying. Maps older than two months may not show new roads or buildings.':'Воздушные трассы обновляются по циклу AIRAC (28 дней): устаревший цикл помечается красным. Данные предназначены для планирования и тренировки — перед полётом сверяйте с действующим официальным AIP. Карты старше двух месяцев могут не показывать новые дороги и здания.','Refresh list':'Обновить список'});
 
@@ -5146,8 +5144,6 @@ Object.assign(RU,{'Scheme points':'Точки схемы','Reference navaid for 
 { const st=document.createElement('style'); st.textContent=`.pfx2a{display:grid;grid-template-columns:30px minmax(0,1fr) 46px 66px;gap:5px;align-items:center}.pfx2b{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr) 36px 32px 32px 32px;gap:5px;margin-top:5px;align-items:center}.pfx2c{margin-top:5px}.pfx2 select,.pfx2 input{min-height:36px}.pfx-nb{height:30px;border-radius:15px;border:1px solid var(--line);background:var(--surface);color:inherit;font:700 12px var(--f-display)}.pfx-nb.on{background:var(--accent,#0a84ff);color:#fff}.pfx-md{font-size:16px;padding:0}.pfx-md:not(.on){opacity:.55}.pfx-ic{padding:0}.pfx-sticky{position:sticky;bottom:0;z-index:6;background:var(--surface,#1c1c1e);padding:8px 0;margin:8px 0 0;border-top:1px solid var(--line)}.pfx-sticky .btn{flex:1}`; document.head.appendChild(st); }
 
 /* ================= Garmin GTN 650 look: black map, GTN symbols, magenta flight plan, cyan data labels ================= */
-LAYERS.gtn={g:'night',name:'GTN 650 · black map',url:'https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}',sub:'',max:14,attr:'© Esri, HERE, Garmin, OpenStreetMap contributors',cls:'gtn-base',fb:['cartoDark','osm']};
-LAYERS.gtnT={g:'night',name:'GTN 650 · terrain',url:'https://server.arcgisonline.com/ArcGIS/rest/services/Elevation/World_Hillshade/MapServer/tile/{z}/{y}/{x}',sub:'',max:16,attr:'Hillshade © Esri',cls:'gtn-terr',fb:['gtn']};
 const GB='#3fa9ff', GM='#ff4df0', GC='#34e8ff', GW='#ffffff', GG='#3de07a', GY='#ffd60a', GR='#ff3b30';
 const gRwy=(c)=>`<rect x="-1.5" y="-6.2" width="3" height="12.4" fill="${c}" transform="rotate(35)"/>`;
 const gHex=(c,w=1.9)=>`<polygon points="-8,0 -4,-7 4,-7 8,0 4,7 -4,7" fill="#000" fill-opacity=".55" stroke="${c}" stroke-width="${w}"/>`;
@@ -5173,15 +5169,13 @@ const SYM_G={
     if((tp==='AD'||tp==='APT'||tp==='ADM')&&rot!=null){ g=`<circle r="8.2" fill="#000" fill-opacity=".55" stroke="${tp==='ADM'?GM:GB}" stroke-width="2"/><rect x="-1.5" y="-6.2" width="3" height="12.4" fill="${GW}" transform="rotate(${rot})"/>`; }
     return `<svg viewBox="-12 -12 24 24" width="24" height="24" aria-hidden="true">${g}</svg>`; }; }
 const gtnApply=(sw)=>{ document.body.classList.toggle('gtn',CFG.style==='gtn');
-  if(sw){ if(CFG.style==='gtn'){ if(!/^gtn/.test(CFG.layer)){ CFG.prevLayer=CFG.layer; setBase('gtn'); } } else if(/^gtn/.test(CFG.layer)){ setBase(CFG.prevLayer&&!/^gtn/.test(CFG.prevLayer)?CFG.prevLayer:'otm'); }
+  if(sw){
     try{ renderLib(); renderMap(); applyTheme(); }catch(e){} } };
 gtnApply(false);
 { const _c=ON.cfg; ON.cfg=el=>{ _c(el); if(el.dataset.k==='style'){ saveCfg(); gtnApply(true); } }; }
 { const _vm=vMore; vMore=function(){ return _vm().replace(/(<label class="f"><span>[^<]*(?:Map at night|Карта ночью)[^<]*<\/span>[\s\S]*?<\/label>)/,`<label class="f"><span>${t('Map style and symbols')}</span><select data-on="cfg" data-k="style"><option value="std"${CFG.style!=='gtn'?' selected':''}>${t('Standard')}</option><option value="gtn"${CFG.style==='gtn'?' selected':''}>Garmin GTN 650</option></select></label>$1`); }; }
 Object.assign(RU,{'Map style and symbols':'Стиль карты и знаков','Standard':'Стандартный','on':'вкл','off':'выкл'});
-ACT.gtnTog=()=>{ CFG.style=CFG.style==='gtn'?'std':'gtn'; saveCfg(); gtnApply(true); renderLayerMenu(); };
-{ const _r=renderLayerMenu; renderLayerMenu=function(){ _r.apply(this,arguments); const m=$('#layerMenu'); if(!m||m.querySelector('.lm-gtn')) return; const on=CFG.style==='gtn', d=document.createElement('div'); d.className='lm-gtn'; d.style.cssText='padding:6px 0 8px';
-    d.innerHTML=`<button class="btn${on?' primary':''}" data-act="gtnTog" style="width:100%">Garmin GTN 650 — ${on?t('on'):t('off')}</button>`; m.insertBefore(d,m.firstChild); }; }
+
 { const st=document.createElement('style'); st.textContent=`body.gtn .leaflet-container,body.gtn #map{background:#000}
 body.gtn .leaflet-tile-pane{filter:none!important}
 .gtn-base{filter:brightness(.55) contrast(1.5)}
@@ -5242,10 +5236,9 @@ Object.assign(ACT,{ emgOpen:d=>{ VIEW.eid=d.id; renderPanel(); const p=$('#panel
   emgQuick:()=>{ VIEW.emm='act'; VIEW.eid=null; VIEW.emq=''; ACT.tab({tab:'emg'}); },
   emgFullOpen:()=>{ VIEW.emm='full'; VIEW.eid=null; VIEW.emq=''; ACT.tab({tab:'emg'}); },
   emgBack:()=>{ VIEW.eid=null; renderPanel(); const p=$('#panel'); if(p) p.scrollTop=0; } });
-{ const _vh=vHome; vHome=function(){ let h=_vh(); const btn=`<button class="emg-home" data-act="emgQuick">${EMG_ICON}<span><b>EMERGENCY</b><small>${t('Special cases in flight — L-39')}</small></span></button>`;
-    const BK='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20V3H6.5A2.5 2.5 0 0 0 4 5.5z"/><path d="M4 19.5A2.5 2.5 0 0 0 6.5 22H20v-5"/></svg>', tile=`<button class="ht amb" data-act="emgFullOpen">${BK}<span>${t('Special cases (manual)')}</span></button>`;
+{ const _vh=vHome; vHome=function(){ let h=_vh();     const BK='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20V3H6.5A2.5 2.5 0 0 0 4 5.5z"/><path d="M4 19.5A2.5 2.5 0 0 0 6.5 22H20v-5"/></svg>', tile=`<button class="ht amb" data-act="emgFullOpen">${BK}<span>${t('Special cases (manual)')}</span></button>`;
     const it=h.indexOf('data-tab="tools"'), ie=it>=0?h.indexOf('</button>',it)+9:-1; if(ie>0){ const ig=h.lastIndexOf('repeat(2,1fr)',it); h=h.slice(0,ie)+tile+h.slice(ie); if(ig>=0) h=h.slice(0,ig)+'repeat(3,1fr)'+h.slice(ig+13); }
-    const i=h.lastIndexOf('<p class="note"'); return i>=0?h.slice(0,i)+btn+h.slice(i):h+btn; }; }
+    return h; }; }
 Object.assign(RU,{'Actions only':'Только действия','Full text':'Полный текст','Special cases (manual)':'Особые случаи (РЛЭ)','Emergency':'Особые случаи','Special cases in flight — L-39':'Особые случаи в полёте — Л-39','Most urgent':'В первую очередь','Search':'Поиск','Nothing found.':'Ничего не найдено.','failure, fire, gear, generator…':'отказ, пожар, шасси, генератор…','L-39 Flight Manual (1988), chapter VII':'РЛЭ Л-39 (1988), глава VII','Source: Aircraft L-39 Flight Manual, Voenizdat 1988, chapter VII. The text is transcribed from the scan: check critical values against the manual before use.':'Источник: РЛЭ самолёта Л-39, Воениздат, 1988, глава VII. Текст распознан со скана: критичные значения сверяйте с РЛЭ.'});
 { const st=document.createElement('style'); st.textContent=`.emg-home{display:flex;flex-direction:row;align-items:center;gap:14px;justify-content:flex-start;width:100%;margin-top:16px;padding:14px 16px;border:2px solid #ff3b30;background:#3a0d0b;color:#ff6a60;border-radius:12px;text-align:left}.emg-home svg{width:34px;height:34px;flex:none;stroke:#ff5247}.emg-home span{display:flex;flex-direction:column;gap:2px;text-align:left}.emg-home b{font:800 20px/1 var(--f-display);letter-spacing:.12em;color:#ff5247}.emg-home small{font:500 13px/1.2 var(--f-body);color:#ffb3ad}
 .emg-intro{border-left:4px solid #ff3b30;background:rgba(255,59,48,.1);padding:8px 12px;margin:0 0 12px;border-radius:0 8px 8px 0}.emg-intro p{margin:4px 0;font-size:14px;line-height:1.4}
@@ -5269,6 +5262,91 @@ ACT.zlimTog=()=>{ CFG.zlim=CFG.zlim===false; saveCfg(); applyZoomLim(); renderLa
     d.innerHTML=`<button class="btn${on?' primary':''}" data-act="zlimTog" style="width:100%;white-space:normal">${t('Zoom only within the downloaded scales')}: ${on?t('on'):t('off')}<br><small>${zScale(r[0])} – ${zScale(r[1])}</small></button>`; const g=m.querySelector('.lm-gtn'); m.insertBefore(d,g?g.nextSibling:m.firstChild); }; }
 Object.assign(RU,{'Zoom only within the downloaded scales':'Масштаб только в пределах скачанного'});
 applyZoomLim();
+
+/* ================= Emergency full-screen: red FAB under the map buttons, failure list, big step cards ================= */
+if(!LAYERS[CFG.layer]){ CFG.layer='otm'; } if(Array.isArray(CFG.offSel)) CFG.offSel=CFG.offSel.filter(k=>LAYERS[k]); if(CFG.offSel&&!CFG.offSel.length) CFG.offSel=[CFG.layer]; saveCfg();
+const EMO={open:false,id:null,q:'',mode:'act'};
+function emgSteps(bl){ let h='', n=0, open=false; const grp=()=>{ if(open){ h+='</div>'; open=false; } };
+  bl.forEach(b=>{ const x=esc(b.x);
+    if(b.t==='b'||b.t==='n'){ if(!open){ h+='<div class="eo-grp">'; open=true; } n++; h+=`<div class="eo-step"><span class="eo-n">${n}</span><span class="eo-x">${x.replace(/;$/,'')}</span></div>`; return; }
+    grp(); n=0;
+    if(b.t==='k') h+=`<div class="eo-key">${x.replace(/:$/,'')}</div>`;
+    else if(b.t==='s') h+=`<div class="eo-sub">${x}</div>`;
+    else if(b.t==='h') h+=`<div class="eo-h">${x}</div>`;
+    else if(b.t==='w') h+=`<div class="eo-w${/^ПРЕДУПР|^ВНИМ/.test(b.x)?' hot':''}">${x}</div>`;
+    else if(b.t==='pre') h+=`<pre class="eo-pre">${x}</pre>`;
+    else h+=`<div class="eo-p">${x}</div>`; });
+  grp(); return h; }
+function emgOvR(){ let el=$('#emgOv'); if(!el){ el=document.createElement('div'); el.id='emgOv'; document.body.appendChild(el); }
+  el.hidden=!EMO.open; if(!EMO.open) return; const D=emgData(); let h='';
+  const s=EMO.id&&D.secs.find(x=>x.id===EMO.id);
+  if(s){ const i=D.secs.indexOf(s), pv=D.secs[i-1], nx=D.secs[i+1], cut=(w)=>w.length>30?w.slice(0,28)+'…':w;
+    h=`<div class="eo-bar"><button class="eo-b" data-act="eoBack">‹ ${t('List')}</button><span class="eo-cat">${esc(s.cat)}</span><button class="eo-x2" data-act="eoClose" aria-label="close">✕</button></div>
+    <div class="eo-scroll" id="eoScroll"><h1 class="eo-t">${esc(s.title)}</h1>
+    <div class="seg emg-seg"><button aria-pressed="${EMO.mode!=='full'}" data-act="eoMode" data-k="act">${t('Actions only')}</button><button aria-pressed="${EMO.mode==='full'}" data-act="eoMode" data-k="full">${t('Full text')}</button></div>
+    <div class="eo-steps">${emgSteps(EMO.mode==='full'?s.b:emgAct(s.b))}</div>
+    <div class="eo-nav">${pv?`<button class="eo-b" data-act="eoOpen" data-id="${pv.id}">‹ ${esc(cut(pv.title))}</button>`:'<span></span>'}${nx?`<button class="eo-b" data-act="eoOpen" data-id="${nx.id}">${esc(cut(nx.title))} ›</button>`:''}</div></div>`; }
+  else { const q=(EMO.q||'').trim().toLowerCase(); let secs=D.secs; if(q) secs=secs.filter(x=>x.title.toLowerCase().includes(q));
+    const row=x=>`<button class="eo-row" data-act="eoOpen" data-id="${x.id}">${esc(x.title)}<i>›</i></button>`; let l='';
+    if(!secs.length) l=`<p class="eo-p">${t('Nothing found.')}</p>`;
+    else { if(!q){ l+=`<div class="eo-gh hot">${t('Most urgent')}</div>`+EMG_TOP.map(id=>D.secs.find(x=>x.id===id)).filter(Boolean).map(row).join(''); }
+      [...new Set(secs.map(x=>x.cat))].forEach(c=>{ l+=`<div class="eo-gh">${esc(c)}</div>`+secs.filter(x=>x.cat===c).map(row).join(''); }); }
+    h=`<div class="eo-bar"><b class="eo-ttl">${EMG_ICON} ${t('Emergency')}</b><button class="eo-x2" data-act="eoClose" aria-label="close">✕</button></div>
+    <div class="eo-scroll" id="eoScroll"><input class="txt eo-q" data-on="eoQ" value="${esc(EMO.q||'')}" placeholder="${t('failure, fire, gear, generator…')}"><div id="eoList">${l}</div></div>`; }
+  el.innerHTML=h; const sc=$('#eoScroll'); if(sc&&EMO.top!==false) sc.scrollTop=0; }
+LIVE.add('eoQ');
+Object.assign(ON,{ eoQ:el=>{ EMO.q=el.value; const D=emgData(), q=EMO.q.trim().toLowerCase(); const secs=q?D.secs.filter(x=>x.title.toLowerCase().includes(q)):D.secs; const l=$('#eoList'); if(!l) return;
+  l.innerHTML=secs.length?secs.map(x=>`<button class="eo-row" data-act="eoOpen" data-id="${x.id}">${esc(x.title)}<i>›</i></button>`).join(''):`<p class="eo-p">${t('Nothing found.')}</p>`; } });
+Object.assign(ACT,{ eoOpenList:()=>{ EMO.open=true; EMO.id=null; EMO.q=''; EMO.mode='act'; emgOvR(); },
+  eoOpen:d=>{ EMO.id=d.id; emgOvR(); }, eoBack:()=>{ EMO.id=null; emgOvR(); }, eoClose:()=>{ EMO.open=false; emgOvR(); },
+  eoMode:d=>{ EMO.mode=d.k==='full'?'full':'act'; const sc=$('#eoScroll'), y=sc?sc.scrollTop:0; EMO.top=false; emgOvR(); EMO.top=true; const s2=$('#eoScroll'); if(s2) s2.scrollTop=y; } });
+{ const f=document.createElement('button'); f.className='fab fab-emg'; f.id='fabEmg'; f.dataset.act='eoOpenList'; f.setAttribute('aria-label','Emergency'); f.title='Emergency'; f.innerHTML=EMG_ICON; const c=$('#fab'); if(c) c.appendChild(f); }
+document.addEventListener('keydown',e=>{ if(e.key==='Escape'&&EMO.open){ if(EMO.id) ACT.eoBack(); else ACT.eoClose(); } });
+Object.assign(RU,{'List':'Список'});
+{ const st=document.createElement('style'); st.textContent=`.fab-emg{background:#d92418!important;color:#fff!important;border:2px solid #ff8a80!important}.fab-emg svg{stroke:#fff}
+#emgOv{position:fixed;inset:0;z-index:3000;background:#0b0d10;color:#f2f4f7;display:flex;flex-direction:column}#emgOv[hidden]{display:none}
+.eo-bar{flex:none;display:flex;align-items:center;gap:10px;padding:calc(8px + env(safe-area-inset-top,0px)) max(12px,env(safe-area-inset-right,0px)) 8px max(12px,env(safe-area-inset-left,0px));background:#a3150c;border-bottom:2px solid #ff5247}
+.eo-ttl{flex:1;display:flex;align-items:center;gap:10px;font-size:20px;letter-spacing:.06em;text-transform:uppercase}.eo-ttl svg{width:28px;height:28px;stroke:#fff}
+.eo-cat{flex:1;font-size:13px;opacity:.85;text-transform:uppercase;letter-spacing:.06em;text-align:center}
+.eo-x2{flex:none;width:52px;height:52px;border-radius:12px;border:2px solid #fff;background:rgba(0,0,0,.25);color:#fff;font-size:28px;line-height:1}
+.eo-b{min-height:52px;padding:0 16px;border-radius:12px;border:2px solid #3a424d;background:#1a1f26;color:#fff;font-size:17px;font-weight:700;text-align:left}
+.eo-bar .eo-b{background:rgba(0,0,0,.25);border-color:#fff}
+.eo-scroll{flex:1;overflow:auto;-webkit-overflow-scrolling:touch;padding:12px max(14px,env(safe-area-inset-right,0px)) calc(24px + env(safe-area-inset-bottom,0px)) max(14px,env(safe-area-inset-left,0px))}
+.eo-q{width:100%;font-size:18px;min-height:50px;margin-bottom:6px}
+.eo-gh{margin:16px 0 6px;font-size:14px;font-weight:800;letter-spacing:.08em;text-transform:uppercase;color:#9aa4b2}.eo-gh.hot{color:#ff6a60}
+.eo-row{display:flex;justify-content:space-between;align-items:center;gap:10px;width:100%;min-height:62px;margin:0 0 8px;padding:10px 16px;border-radius:12px;border:2px solid #2c333d;background:#161b22;color:#fff;font-size:20px;font-weight:700;text-align:left}.eo-row i{font-style:normal;color:#ff6a60;font-size:30px}
+.eo-t{font-size:28px;line-height:1.15;margin:4px 0 12px;color:#fff}
+.eo-steps{margin-top:12px}.eo-grp{display:flex;flex-direction:column;gap:10px;margin:0 0 12px}
+.eo-step{display:flex;gap:14px;align-items:flex-start;padding:14px 14px;border-radius:14px;background:#161b22;border:2px solid #2f3946;border-left:8px solid #3fa9ff}
+.eo-n{flex:none;width:46px;height:46px;border-radius:50%;background:#3fa9ff;color:#04121f;font:800 26px/46px var(--f-data,system-ui);text-align:center}
+.eo-x{font-size:24px;line-height:1.28;font-weight:600;color:#fff;padding-top:5px}
+.eo-key{margin:18px 0 8px;padding:8px 14px;border-radius:10px;background:#ffb020;color:#1a1200;font-size:22px;font-weight:900;letter-spacing:.1em;text-transform:uppercase}
+.eo-sub{margin:16px 0 8px;font-size:23px;font-weight:800;color:#ffcf5c;border-bottom:2px solid #5a4a1a;padding-bottom:4px}
+.eo-h{margin:16px 0 6px;font-size:21px;font-weight:800;color:#9fd0ff}
+.eo-w{margin:10px 0 12px;padding:12px 14px;border-radius:12px;border:2px solid #ffb020;background:#2b2108;font-size:21px;line-height:1.3;font-weight:600;color:#ffe9b0}.eo-w.hot{border-color:#ff3b30;background:#3a0d0b;color:#ffd7d3;font-weight:800}
+.eo-p{margin:8px 0;font-size:20px;line-height:1.3;color:#d5dae1}.eo-pre{font:17px/1.3 var(--f-data,monospace);background:#161b22;padding:10px;border-radius:8px;overflow:auto}
+.eo-nav{display:flex;gap:10px;justify-content:space-between;margin-top:22px}.eo-nav .eo-b{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#emgOv .emg-seg button{min-height:48px;font-size:17px}`; document.head.appendChild(st); }
+
+/* ================= simple map download: icon at the right of the map -> scale from..to -> Download ================= */
+const DLQ_AREAS=[['view','Current view'],['uz','Uzbekistan'],['mission','Mission area']];
+offDlgR=function(){ const d=$('#offDlg'); if(!d||d.hidden||!OFFD.k) return; const it=OFF_ITEMS().find(i=>i.k===OFFD.k); if(!it){ d.hidden=true; return; }
+  if(!DLQ_AREAS.some(a=>a[0]===CFG.offArea)){ CFG.offArea='view'; }
+  const mx=Math.min(it.def.max||16,19), area=CFG.offArea; let [z0,z1]=offZ(area); z1=Math.min(z1,mx); z0=Math.min(z0,z1);
+  const e=offEstimate(), recs=(DLM.maps[it.key]||[]), r=recs[0];
+  d.innerHTML=`<div class="off-box"><div class="off-t"><b>${t('Download map')}</b><button class="btn sm" data-act="lyrDlX" aria-label="close">✕</button></div>
+  <p class="note" style="margin:0 0 8px"><b>${esc(it.name)}</b></p>
+  <div class="off-areas">${DLQ_AREAS.map(([k,l])=>`<button class="chip-b" aria-pressed="${area===k}" data-act="offArea" data-k="${k}">${t(l)}</button>`).join('')}</div>
+  <div class="grid2"><label class="f"><span>${t('Scale from (small scale)')}</span>${zoomSel(0,z0,mx)}</label><label class="f"><span>${t('Scale to (large scale)')}</span>${zoomSel(1,z1,mx)}</label></div>
+  <p class="note mono">${e.list.length?t('{n} tiles · ≈ {s}',{n:e.n,s:fmtMB(e.kb)}):t('The mission has no points or zones yet.')}</p>
+  <div class="actions"><button class="btn primary" data-act="offStart"${OFFS.busy?' disabled':''}>${t('Download')}</button>${OFFS.busy?`<button class="btn" data-act="offStop">${t('Stop')}</button>`:''}</div>
+  <div class="progress" id="offProgD"${OFFS.busy?'':' hidden'}><i></i></div><p class="note mono" id="offMsgD">${OFFS.busy?'':esc(OFFS.msg)}</p>
+  ${r?`<div class="dlq-has"><span>${t('Stored')}: ${zScale(r.z0)} — ${zScale(r.z1)} · ${new Date(r.date).toLocaleDateString()}<br><small>${t('Offline the map is limited to this range.')}</small></span><button class="btn sm" data-act="offDelL" data-k="${it.key}">${t('Delete')}</button></div>`:''}</div>`; offProgUI(); };
+Object.assign(ACT,{ dlq:()=>{ if(CFG.layer==='custom'||!LAYERS[CFG.layer]||!LAYERS[CFG.layer].url){ toast(t('This map cannot be downloaded.'),true); return; } CFG.offArea='view'; saveCfg(); ACT.lyrDl({k:CFG.layer}); } });
+{ const f=$('#fabData'); if(f){ f.setAttribute('aria-label','Download map'); f.title='Download map'; } }
+{ const _ld=ACT.offDelL; ACT.offDelL=async d=>{ await _ld(d); delete DLM.maps[d.k]; dlSave(); applyZoomLim(); try{ offDlgR(); renderLayerMenu(); }catch(x){} }; }
+Object.assign(RU,{'Stored':'Загружено','Offline the map is limited to this range.':'Без интернета карта ограничена этим диапазоном.','Delete':'Удалить','This map cannot be downloaded.':'Эту карту нельзя скачать.','Download map':'Скачать карту'});
+{ const st=document.createElement('style'); st.textContent=`.dlq-has{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-top:12px;padding:10px 12px;border-radius:10px;background:rgba(61,224,122,.1);border:1px solid rgba(61,224,122,.45);font-size:14px}.dlq-has small{opacity:.8}#offDlg .off-box select{font-size:16px;min-height:44px}`; document.head.appendChild(st); }
 
 /* ================= boot ================= */
 (()=>{ let seed=null; try{ const tx=$('#fmn-seed').textContent.trim(); if(tx) seed=JSON.parse(tx); }catch(e){}
