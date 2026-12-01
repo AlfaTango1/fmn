@@ -5218,6 +5218,10 @@ function emgBlocks(bl){ let h='', ul=false; const close=()=>{ if(ul){ h+='</ul>'
     else if(b.t==='pre') h+=`<pre class="emg-pre">${x}</pre>`;
     else h+=`<p class="emg-p">${x}</p>`; });
   close(); return h; }
+const EMG_P=/^(?:\d+[а-я]?\.\s*)?Признак/, EMG_A=/^Действия/, EMG_N=/^Примечани/;
+function emgAct(bl){ const keep=b=>!(b.t==='w'&&EMG_N.test(b.x)); if(!(bl.some(b=>EMG_P.test(b.x))&&bl.some(b=>EMG_A.test(b.x)))) return bl.filter(keep);
+  let skip=false; return bl.filter(b=>{ if(EMG_P.test(b.x)) skip=true; else if(EMG_A.test(b.x)) skip=false; return !skip&&keep(b); }); }
+const emgMode=()=>`<div class="seg emg-seg" style="margin:8px 0"><button aria-pressed="${VIEW.emm!=='full'}" data-act="emgMode" data-k="act">${t('Actions only')}</button><button aria-pressed="${VIEW.emm==='full'}" data-act="emgMode" data-k="full">${t('Full text')}</button></div>`;
 function emgList(){ const D=emgData(), q=(VIEW.emq||'').trim().toLowerCase(); let secs=D.secs;
   if(q) secs=secs.filter(s=>s.title.toLowerCase().includes(q)||s.b.some(b=>b.x.toLowerCase().includes(q)));
   const row=s=>`<li class="crow"><button class="row emg-row" data-act="emgOpen" data-id="${s.id}"><span class="row-main"><b>${esc(s.title)}</b></span><span class="chev">›</span></button></li>`;
@@ -5226,18 +5230,23 @@ function emgList(){ const D=emgData(), q=(VIEW.emq||'').trim().toLowerCase(); le
   const cats=[...new Set(secs.map(s=>s.cat))]; cats.forEach(c=>{ const a=secs.filter(s=>s.cat===c); h+=grpH(esc(c),a.length)+a.map(row).join(''); }); return `<ul class="list">${h}</ul>`; }
 function vEmg(){ const D=emgData();
   if(VIEW.eid){ const s=D.secs.find(x=>x.id===VIEW.eid); if(s){ const i=D.secs.indexOf(s), pv=D.secs[i-1], nx=D.secs[i+1];
-    return `<button class="back" data-act="emgBack">‹ ${t('Emergency')}</button><div class="ph"><h2 class="emg-t">${esc(s.title)}</h2></div><p class="note emg-src">${t('L-39 Flight Manual (1988), chapter VII')} · ${esc(s.cat)}</p><div class="emg-body">${emgBlocks(s.b)}</div>
+    return `<button class="back" data-act="emgBack">‹ ${t('Emergency')}</button><div class="ph"><h2 class="emg-t">${esc(s.title)}</h2></div><p class="note emg-src">${t('L-39 Flight Manual (1988), chapter VII')} · ${esc(s.cat)}</p>${emgMode()}<div class="emg-body">${emgBlocks(VIEW.emm==='full'?s.b:emgAct(s.b))}</div>
       <div class="actions gd-nav">${pv?`<button class="btn" data-act="emgOpen" data-id="${pv.id}">‹ ${esc(pv.title.length>34?pv.title.slice(0,32)+'…':pv.title)}</button>`:''}${nx?`<button class="btn" data-act="emgOpen" data-id="${nx.id}">${esc(nx.title.length>34?nx.title.slice(0,32)+'…':nx.title)} ›</button>`:''}</div>`; } }
-  return `<div class="emg-intro">${emgBlocks(D.intro)}</div><label class="f"><span>${t('Search')}</span><input class="txt" data-on="emgQ" value="${esc(VIEW.emq||'')}" placeholder="${t('failure, fire, gear, generator…')}"></label><div id="emgList">${emgList()}</div>
+  return `<div class="emg-intro">${emgBlocks(D.intro)}</div>${emgMode()}<label class="f"><span>${t('Search')}</span><input class="txt" data-on="emgQ" value="${esc(VIEW.emq||'')}" placeholder="${t('failure, fire, gear, generator…')}"></label><div id="emgList">${emgList()}</div>
    <p class="note">${t('Source: Aircraft L-39 Flight Manual, Voenizdat 1988, chapter VII. The text is transcribed from the scan: check critical values against the manual before use.')}</p>`; }
 { const _rp=renderPanel; renderPanel=function(){ _rp(); if(VIEW.tab==='emg'){ const el=$('#panel'), st=el.scrollTop; el.innerHTML=vEmg(); el.scrollTop=st; } }; }
 Object.assign(TAB_T,{emg:'Emergency'}); try{ GIC.emg='emg'; }catch(e){}
 LIVE.add('emgQ');
 Object.assign(ON,{ emgQ:el=>{ VIEW.emq=el.value; const l=$('#emgList'); if(l) l.innerHTML=emgList(); } });
-Object.assign(ACT,{ emgOpen:d=>{ VIEW.eid=d.id; renderPanel(); const p=$('#panel'); if(p) p.scrollTop=0; if(isPhone()) setSheet('full'); }, emgBack:()=>{ VIEW.eid=null; renderPanel(); const p=$('#panel'); if(p) p.scrollTop=0; } });
-{ const _vh=vHome; vHome=function(){ const h=_vh(); const btn=`<button class="emg-home" data-act="tab" data-tab="emg">${EMG_ICON}<span><b>EMERGENCY</b><small>${t('Special cases in flight — L-39')}</small></span></button>`;
+Object.assign(ACT,{ emgOpen:d=>{ VIEW.eid=d.id; renderPanel(); const p=$('#panel'); if(p) p.scrollTop=0; if(isPhone()) setSheet('full'); }, emgMode:d=>{ VIEW.emm=d.k==='full'?'full':'act'; const p=$('#panel'), st=p?p.scrollTop:0; renderPanel(); if(p) p.scrollTop=st; },
+  emgQuick:()=>{ VIEW.emm='act'; VIEW.eid=null; VIEW.emq=''; ACT.tab({tab:'emg'}); },
+  emgFullOpen:()=>{ VIEW.emm='full'; VIEW.eid=null; VIEW.emq=''; ACT.tab({tab:'emg'}); },
+  emgBack:()=>{ VIEW.eid=null; renderPanel(); const p=$('#panel'); if(p) p.scrollTop=0; } });
+{ const _vh=vHome; vHome=function(){ let h=_vh(); const btn=`<button class="emg-home" data-act="emgQuick">${EMG_ICON}<span><b>EMERGENCY</b><small>${t('Special cases in flight — L-39')}</small></span></button>`;
+    const BK='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20V3H6.5A2.5 2.5 0 0 0 4 5.5z"/><path d="M4 19.5A2.5 2.5 0 0 0 6.5 22H20v-5"/></svg>', tile=`<button class="ht amb" data-act="emgFullOpen">${BK}<span>${t('Special cases (manual)')}</span></button>`;
+    const it=h.indexOf('data-tab="tools"'), ie=it>=0?h.indexOf('</button>',it)+9:-1; if(ie>0){ const ig=h.lastIndexOf('repeat(2,1fr)',it); h=h.slice(0,ie)+tile+h.slice(ie); if(ig>=0) h=h.slice(0,ig)+'repeat(3,1fr)'+h.slice(ig+13); }
     const i=h.lastIndexOf('<p class="note"'); return i>=0?h.slice(0,i)+btn+h.slice(i):h+btn; }; }
-Object.assign(RU,{'Emergency':'Особые случаи','Special cases in flight — L-39':'Особые случаи в полёте — Л-39','Most urgent':'В первую очередь','Search':'Поиск','Nothing found.':'Ничего не найдено.','failure, fire, gear, generator…':'отказ, пожар, шасси, генератор…','L-39 Flight Manual (1988), chapter VII':'РЛЭ Л-39 (1988), глава VII','Source: Aircraft L-39 Flight Manual, Voenizdat 1988, chapter VII. The text is transcribed from the scan: check critical values against the manual before use.':'Источник: РЛЭ самолёта Л-39, Воениздат, 1988, глава VII. Текст распознан со скана: критичные значения сверяйте с РЛЭ.'});
+Object.assign(RU,{'Actions only':'Только действия','Full text':'Полный текст','Special cases (manual)':'Особые случаи (РЛЭ)','Emergency':'Особые случаи','Special cases in flight — L-39':'Особые случаи в полёте — Л-39','Most urgent':'В первую очередь','Search':'Поиск','Nothing found.':'Ничего не найдено.','failure, fire, gear, generator…':'отказ, пожар, шасси, генератор…','L-39 Flight Manual (1988), chapter VII':'РЛЭ Л-39 (1988), глава VII','Source: Aircraft L-39 Flight Manual, Voenizdat 1988, chapter VII. The text is transcribed from the scan: check critical values against the manual before use.':'Источник: РЛЭ самолёта Л-39, Воениздат, 1988, глава VII. Текст распознан со скана: критичные значения сверяйте с РЛЭ.'});
 { const st=document.createElement('style'); st.textContent=`.emg-home{display:flex;flex-direction:row;align-items:center;gap:14px;justify-content:flex-start;width:100%;margin-top:16px;padding:14px 16px;border:2px solid #ff3b30;background:#3a0d0b;color:#ff6a60;border-radius:12px;text-align:left}.emg-home svg{width:34px;height:34px;flex:none;stroke:#ff5247}.emg-home span{display:flex;flex-direction:column;gap:2px;text-align:left}.emg-home b{font:800 20px/1 var(--f-display);letter-spacing:.12em;color:#ff5247}.emg-home small{font:500 13px/1.2 var(--f-body);color:#ffb3ad}
 .emg-intro{border-left:4px solid #ff3b30;background:rgba(255,59,48,.1);padding:8px 12px;margin:0 0 12px;border-radius:0 8px 8px 0}.emg-intro p{margin:4px 0;font-size:14px;line-height:1.4}
 .emg-grp-hot span{color:#ff5247}.emg-row b{font-size:15px}.emg-t{font-size:19px;line-height:1.2}.emg-src{margin-top:0}
