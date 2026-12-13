@@ -2443,7 +2443,7 @@ function vMore(){
   </div>
   <h3>${t('Navigation')}</h3>
   <div class="form">
-    <label class="f"><span>${t('Rounded turns on routes (by speed and bank)')}</span>${sel('rteRound',CFG.rteRound===false?'0':'1',[['1',t('Yes')],['0',t('No')]])}</label>
+    <label class="f"><span>${t('Rounded turns on routes (by speed and bank)')}</span>${sel('rteRound',(CFG.rteRound===false||CFG.rteRound==='0')?'0':'1',[['1',t('Yes')],['0',t('No')]])}</label>
     <label class="f"><span>${t('Terrain warning (TAWS)')}</span>${sel('taws',CFG.taws===false?'0':'1',[['1',t('Yes')],['0',t('No')]])}</label><label class="f"><span>${t('Voice warnings')}</span>${sel('tawsVoice',CFG.tawsVoice===false?'0':'1',[['1',t('Yes')],['0',t('No')]])}</label>
     <label class="f"><span>${t('Courses and bearings')}</span>${sel('north',CFG.north||'T',[['T',t('True (from true north)')],['M',t('Magnetic (with variation)')]])}<span class="hint">${t('All track angles, headings, bearings and radials are shown from the selected north.')}</span></label>
     <div class="grid2"><label class="f"><span>${t('Default bank angle (°)')}</span><input class="num" data-on="cfg" data-k="bank" inputmode="decimal" value="${CFG.bank}"></label><label class="f"><span>${t('Default magnetic var (°E +)')}</span><input class="num" data-on="cfg" data-k="magVar" inputmode="decimal" value="${CFG.magVar}"></label></div>
@@ -5460,8 +5460,10 @@ Object.assign(RU,{'Turns on the route':'Развороты на маршруте
 .leg-w{display:flex;flex-wrap:wrap;gap:2px 12px;margin-top:4px;padding:4px 8px;border-left:3px solid #1f6fd1;background:rgba(31,111,209,.1);font-size:13px;color:var(--fg)}.leg-w small{opacity:.75;flex:0 0 100%}.leg-w b{font-weight:800}`; document.head.appendChild(st); }
 
 /* ================= data fields: drift angle, heading to hold (true / magnetic) and wind for the current leg ================= */
-Object.assign(FLD_LBL.EN,{WCA:'DRIFT',THD:'HDG T REQ',MHD:'HDG M REQ',WND:'WIND',THA:'HDG T ACT'}); Object.assign(FLD_LBL.RU,{WCA:'УС',THD:'ИК СЛЕД',MHD:'МК СЛЕД',WND:'ВЕТЕР',THA:'ИК ФАКТ'}); ['WCA','THD','MHD','WND','THA'].forEach(k=>{ if(!FLD_KEYS.includes(k)) FLD_KEYS.push(k); });
-if(CFG.fields.length<16){ const d=['DTK','TRK','GS','ETE','DIS','BRG','ALT','ETA','WCA','THD','MHD','WND','THA','XTK','TKE','DDIS']; while(CFG.fields.length<16) CFG.fields.push(d[CFG.fields.length]); saveCfg(); }
+Object.assign(FLD_LBL.EN,{WCA:'DRIFT',THD:'HDG<sub>T req</sub>',MHD:'HDG<sub>M req</sub>',WND:'WIND',THA:'HDG<sub>T act</sub>'}); Object.assign(FLD_LBL.RU,{WCA:'УС',THD:'ИК<sub>след</sub>',MHD:'МК<sub>след</sub>',WND:'ВЕТЕР',THA:'ИК<sub>факт</sub>'}); ['WCA','THD','MHD','WND','THA'].forEach(k=>{ if(!FLD_KEYS.includes(k)) FLD_KEYS.push(k); });
+if(!CFG.fld8){ CFG.fields=['DTK','GS','DIS','ETE','WCA','THD','WND','ALT']; CFG.fld8=1; saveCfg(); }
+if(!CFG.rrFix){ if(CFG.rteRound==='0'||CFG.rteRound===false) CFG.rteRound=true; CFG.rrFix=1; saveCfg(); }
+if(CFG.fields.length>8) CFG.fields=CFG.fields.slice(0,8);
 { const _fv=fieldVal; fieldVal=function(k){ if(!['WCA','THD','MHD','WND','THA'].includes(k)) return _fv(k);
     const r=Rt(FLY.routeId), leg=r&&!FLY.direct?routeLegs(r)[Math.max(0,FLY.leg-1)]:null, lr=CFG.lang==='ru'; let val='—', cls='';
     if(leg){ const ok=!leg.imp&&leg.wca!=null;
@@ -5473,8 +5475,8 @@ if(CFG.fields.length<16){ const d=['DTK','TRK','GS','ETE','DIS','BRG','ALT','ETA
       else if(k==='WND'){ val=sm('0',windU()); } }
     return {lbl:FLD_LBL[L10()][k]||k,val,cls}; }; }
 renderFields=function(){ const el=$('#gfields'); if(!el) return;
-  el.innerHTML=CFG.fields.slice(0,16).map((k,i)=>{ const f=fieldVal(k); let lb=f.lbl; if(CFG.lang==='ru'&&!NMAG()) lb=lb.replace('ЗМПУ','ЗИПУ').replace('ФМПУ','ФИПУ'); return `<button class="gf ${f.cls}" data-act="fieldPick" data-i="${i}"><span class="k">${lb}</span><span class="v">${f.val}</span></button>`; }).join(''); };
-{ const st=document.createElement('style'); st.textContent=`@media (min-width:700px){.gfields{grid-template-columns:repeat(8,minmax(0,1fr))}}.gfields .gf:nth-child(n+9){padding-top:3px;padding-bottom:3px;min-height:0}.gfields .gf:nth-child(n+9) .v{font-size:21px}`; document.head.appendChild(st); }
+  el.innerHTML=CFG.fields.slice(0,8).map((k,i)=>{ const f=fieldVal(k); let lb=f.lbl; if(CFG.lang==='ru'&&!NMAG()) lb=lb.replace('ЗМПУ','ЗИПУ').replace('ФМПУ','ФИПУ'); return `<button class="gf ${f.cls}" data-act="fieldPick" data-i="${i}"><span class="k">${lb}</span><span class="v">${f.val}</span></button>`; }).join(''); };
+{ const st=document.createElement('style'); st.textContent=`@media (min-width:700px){.gfields{grid-template-columns:repeat(8,minmax(0,1fr))}}.gf .k sub{font-size:.62em;vertical-align:baseline;position:relative;top:.25em;text-transform:lowercase;letter-spacing:0}`; document.head.appendChild(st); }
 try{ showHud(); }catch(e){}
 
 /* ================= boot ================= */
