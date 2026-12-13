@@ -5391,7 +5391,9 @@ function routeTurns(r){ const pts=routePts(r); if(pts.length<2) return {line:[],
   const line=[P(0)], arcs=[], legs=[]; let cur=P(0), ls=P(0);
   for(let i=1;i<pts.length;i++){ let arc=null;
     if(i<pts.length-1){ const la=legParams(r,i-1), lb=legParams(r,i), tas=la.tas||lb.tas||111.1, bank=la.bank||30;
-      arc=(CFG.turnMode==='by'?null:turnOver(pts[i-1],pts[i],pts[i+1],tas,bank,la,lb))||turnSim(pts[i-1],pts[i],pts[i+1],tas,bank,la,lb); if(arc) arc.i=i; }
+      const by=CFG.turnMode==='by', tr=[[bank,la,lb],[bank,null,null],[Math.min(45,bank*1.3),null,null],[Math.min(60,bank*1.6),null,null],[75,null,null]];
+      for(const [bk,wa,wb] of tr){ const f1=()=>turnOver(pts[i-1],pts[i],pts[i+1],tas,bk,wa,wb), f2=()=>turnSim(pts[i-1],pts[i],pts[i+1],tas,bk,wa,wb); arc=by?(f2()||f1()):(f1()||f2()); if(arc) break; }
+      if(arc){ arc.i=i; if(arc.bank!==bank) arc.warn=true; } }
     const to=arc?arc.start:P(i), sg=seg(cur,to), lp=sg.slice(); sg.slice(1).forEach(q=>line.push(q));
     if(arc){ arcs.push(arc); arc.pts.slice(1).forEach(q=>{ line.push(q); lp.push(q); }); cur=arc.end; } else cur=P(i);
     legs.push(lp); }
@@ -5431,6 +5433,9 @@ async function wnFetch(r,manual){ if(WN.busy||!r) return; if(!navigator.onLine){
     r.wn=info; save(); WN.seen=info.sig; WN.n++; refreshRoute&&refreshRoute(); renderMap(); wnUI(); if(manual) toast(t('Forecast winds applied to the route legs')); }
   catch(e){ WN.err=String(e&&e.message||e); if(manual) toast(WN.err,true); }
   WN.busy=false; wnUI(); }
+function turnCard(r){ const pts=routePts(r); if(pts.length<3) return ''; const RT=routeTurns(r), miss=[]; for(let i=1;i<pts.length-1;i++){ const ta=turnAngle(pts[i-1],pts[i],pts[i+1]); if(Math.abs(ta.ur)>=1.5&&!RT.arcs.find(a=>a.i===i)) miss.push(pts[i].name); }
+  const a=RT.arcs[0], on=!(CFG.rteRound===false||CFG.rteRound==='0');
+  return `<div class="card"><div class="leg-h" style="margin:0"><b>${t('Turns on the route')}</b></div><p class="note" style="margin:4px 0">${on?`${CFG.turnMode==='by'?t('Before the fix (fly-by)'):t('Over the fix (fly-over)')} · ${RT.arcs.length} ${t('turns drawn')}${a?` · R ${fmtDist(a.R)} (${Math.round(a.bank)}° · ${Math.round(spdOut(a.tas))} ${spdU()})`:''}`:t('Rounded turns are switched off in Setup.')}</p>${miss.length?`<p class="note st-warn">${t('No arc (legs too short or no turn)')}: ${esc(miss.join(', '))}</p>`:''}</div>`; }
 function wnCard(r){ const w=r.wn, tt=x=>new Date(x).toISOString().slice(11,16)+'Z', src=WN_MD.map(m=>m[2]).join(' + ');
   const on=r.aw!==false;
   return `<div class="card wn-card"><div class="leg-h" style="margin:0"><b>${t('Wind along the route')}</b></div>
@@ -5439,7 +5444,7 @@ function wnCard(r){ const w=r.wn, tt=x=>new Date(x).toISOString().slice(11,16)+'
   <div class="actions" style="margin:0"><button class="btn primary sm" data-act="wnGo"${WN.busy?' disabled':''}>${t('Update wind')}</button><button class="btn sm" data-act="wnAuto">${t('Auto')}: ${on?t('on'):t('off')}</button></div></div>`; }
 function wnLegLine(r,l){ const w=r.wn&&r.wn.legs&&r.wn.legs[l.i]; if(l.wd==null||!l.ws) return '';
   return `<div class="leg-w"><span>${t('Wind from')} <b>${fmtBrg(l.wd)}</b> ${Math.round(windOut(l.ws))} ${windU()}</span><span>${ab('WCA')} <b>${l.imp?'—':fmtWca(l.wca)}</b>${l.wca?` <small>${l.wca>0?t('(wind from the left: heading to the right)'):t('(wind from the right: heading to the left)')}</small>`:''}</span><span>${t('Hold')} ${abN('MH')} <b>${l.imp?'—':fmtBrg(legH(l))}</b></span>${w?`<small>${t('forecast')} · ${t('spread')} ±${Math.round(windOut(w.spr))} ${windU()}</small>`:''}</div>`; }
-{ const _nl=navlogHtml; navlogHtml=function(r){ let h=_nl(r); const Ls=routeLegs(r); let i=0; h=h.replace(/<\/button><\/li>/g,()=>{ const l=Ls[i++]; return (l?wnLegLine(r,l):'')+'</button></li>'; }); return wnCard(r)+h; }; }
+{ const _nl=navlogHtml; navlogHtml=function(r){ let h=_nl(r); const Ls=routeLegs(r); let i=0; h=h.replace(/<\/button><\/li>/g,()=>{ const l=Ls[i++]; return (l?wnLegLine(r,l):'')+'</button></li>'; }); return turnCard(r)+wnCard(r)+h; }; }
 function wnUI(){ const n=$('#navlog'), r=Rt(VIEW.id); if(n&&r&&VIEW.sub==='routeEdit') n.innerHTML=navlogHtml(r); }
 Object.assign(ACT,{ wnGo:()=>{ const r=Rt(VIEW.id)||Rt(FLY.routeId); if(r){ r.aw=true; wnFetch(r,true); } },
   wnAuto:()=>{ const r=Rt(VIEW.id); if(!r) return; r.aw=r.aw===false; save(); wnUI(); if(r.aw!==false) wnFetch(r,true); } });
@@ -5449,26 +5454,27 @@ Object.assign(ACT,{ wnGo:()=>{ const r=Rt(VIEW.id)||Rt(FLY.routeId); if(r){ r.aw
 setInterval(()=>{ try{ const r=(VIEW.sub==='routeEdit'&&Rt(VIEW.id))||Rt(FLY.routeId); if(!r||r.aw===false||WN.busy||!navigator.onLine||routePts(r).length<2) return;
   const sg=wnSig(r), stale=!r.wn||Date.now()-r.wn.at>3600e3||r.wn.sig!==sg; if(!stale){ WN.seen=sg; return; }
   if(WN.seen!==sg){ WN.seen=sg; WN.tk=0; return; } WN.tk=(WN.tk||0)+1; if(WN.tk>=2){ WN.tk=0; wnFetch(r,false); } }catch(e){} },3000);
-Object.assign(RU,{'Wind along the route':'Ветер по маршруту','Forecast {s} (Open-Meteo): wind at the flight level of every leg, at the time you pass it. Weighted mean of the models; the spread shows how much they disagree.':'Прогноз {s} (Open-Meteo): ветер на высоте полёта по каждому участку, на время его пролёта. Взвешенное среднее моделей; разброс показывает, насколько они расходятся.','Updated {a} · valid for {b}':'Обновлено {a} · на {b}','Not loaded yet.':'Ещё не загружен.','Update wind':'Обновить ветер','Auto':'Авто','from':'с','Wind from':'Ветер дует с','Hold':'Держать','forecast':'прогноз','spread':'разброс','(wind from the left: heading to the right)':'(ветер слева: курс правее ЗПУ)','(wind from the right: heading to the left)':'(ветер справа: курс левее ЗПУ)','lead {d} · {s} s':'упреждение {d} · {s} с','turn starts over the point · {s} s':'разворот начинается над точкой · {s} с','WCA':'УС','HDG T':'ИК','HDG M':'МК','WIND':'ВЕТЕР'});
+Object.assign(RU,{'Turns on the route':'Развороты на маршруте','turns drawn':'разворотов нарисовано','Rounded turns are switched off in Setup.':'Плавные развороты выключены в настройках.','No arc (legs too short or no turn)':'Без дуги (участок короче радиуса или поворота нет)','Wind along the route':'Ветер по маршруту','Forecast {s} (Open-Meteo): wind at the flight level of every leg, at the time you pass it. Weighted mean of the models; the spread shows how much they disagree.':'Прогноз {s} (Open-Meteo): ветер на высоте полёта по каждому участку, на время его пролёта. Взвешенное среднее моделей; разброс показывает, насколько они расходятся.','Updated {a} · valid for {b}':'Обновлено {a} · на {b}','Not loaded yet.':'Ещё не загружен.','Update wind':'Обновить ветер','Auto':'Авто','from':'с','Wind from':'Ветер дует с','Hold':'Держать','forecast':'прогноз','spread':'разброс','(wind from the left: heading to the right)':'(ветер слева: курс правее ЗПУ)','(wind from the right: heading to the left)':'(ветер справа: курс левее ЗПУ)','lead {d} · {s} s':'упреждение {d} · {s} с','turn starts over the point · {s} s':'разворот начинается над точкой · {s} с','WCA':'УС','HDG T':'ИК','HDG M':'МК','WIND':'ВЕТЕР'});
 { const st=document.createElement('style'); st.textContent=`.arc-lbl,.wn-lbl{position:absolute;left:0;top:0;white-space:nowrap;pointer-events:none;font:700 10.5px/1.15 var(--f-display);color:#000;background:rgba(255,255,255,.92);border:1px solid #ff8a00;border-radius:5px;padding:2px 5px;display:flex;flex-direction:column;align-items:flex-start}
 .arc-lbl small,.wn-lbl small{font-size:10.5px;font-weight:600;color:#333}.arc-lbl b{color:#c25500}.wn-lbl{flex-direction:row;align-items:center;gap:4px;border-color:#1f6fd1}.wn-lbl>span{display:flex;flex-direction:column}.wn-lbl u{text-decoration:none}.wn-lbl i{font-style:normal;font-size:15px;line-height:1;color:#1f6fd1;display:inline-block}.wn-lbl.dim{opacity:.8}.wn-lbl b{color:#1f6fd1}
 .leg-w{display:flex;flex-wrap:wrap;gap:2px 12px;margin-top:4px;padding:4px 8px;border-left:3px solid #1f6fd1;background:rgba(31,111,209,.1);font-size:13px;color:var(--fg)}.leg-w small{opacity:.75;flex:0 0 100%}.leg-w b{font-weight:800}`; document.head.appendChild(st); }
 
 /* ================= data fields: drift angle, heading to hold (true / magnetic) and wind for the current leg ================= */
-Object.assign(FLD_LBL.EN,{WCA:'DRIFT',THD:'HDG T',MHD:'HDG M',WND:'WIND'}); Object.assign(FLD_LBL.RU,{WCA:'УС',THD:'ИК',MHD:'МК',WND:'ВЕТЕР'}); ['WCA','THD','MHD','WND'].forEach(k=>{ if(!FLD_KEYS.includes(k)) FLD_KEYS.push(k); });
-if(CFG.fields.length<12){ const d=['DTK','TRK','GS','ETE','DIS','BRG','ALT','ETA','WCA','THD','MHD','WND']; while(CFG.fields.length<12) CFG.fields.push(d[CFG.fields.length]); saveCfg(); }
-{ const _fv=fieldVal; fieldVal=function(k){ if(!['WCA','THD','MHD','WND'].includes(k)) return _fv(k);
+Object.assign(FLD_LBL.EN,{WCA:'DRIFT',THD:'HDG T REQ',MHD:'HDG M REQ',WND:'WIND',THA:'HDG T ACT'}); Object.assign(FLD_LBL.RU,{WCA:'УС',THD:'ИК СЛЕД',MHD:'МК СЛЕД',WND:'ВЕТЕР',THA:'ИК ФАКТ'}); ['WCA','THD','MHD','WND','THA'].forEach(k=>{ if(!FLD_KEYS.includes(k)) FLD_KEYS.push(k); });
+if(CFG.fields.length<16){ const d=['DTK','TRK','GS','ETE','DIS','BRG','ALT','ETA','WCA','THD','MHD','WND','THA','XTK','TKE','DDIS']; while(CFG.fields.length<16) CFG.fields.push(d[CFG.fields.length]); saveCfg(); }
+{ const _fv=fieldVal; fieldVal=function(k){ if(!['WCA','THD','MHD','WND','THA'].includes(k)) return _fv(k);
     const r=Rt(FLY.routeId), leg=r&&!FLY.direct?routeLegs(r)[Math.max(0,FLY.leg-1)]:null, lr=CFG.lang==='ru'; let val='—', cls='';
     if(leg){ const ok=!leg.imp&&leg.wca!=null;
       if(k==='WCA'&&ok){ val=sm(fmtWca(leg.wca),'°'); cls=Math.abs(leg.wca)>=10?'amb':''; }
       else if(k==='THD'&&ok){ val=fmtBrg(leg.th); cls='mag'; }
       else if(k==='MHD'&&ok){ val=fmtBrg(leg.mh); cls='mag'; }
+      else if(k==='THA'&&FLY.pos&&FLY.trk!=null&&FLY.gs>15){ const w=windTri(FLY.trk,leg.tas||111.1,leg.wd,leg.ws); if(!w.impossible){ val=fmtBrg(w.th); cls='grn'; } }
       else if(k==='WND'&&leg.wd!=null&&leg.ws){ val=`${String(Math.round(n360(leg.wd))%360).padStart(3,'0')}°<small>/${Math.round(windOut(leg.ws))}</small>`; }
       else if(k==='WND'){ val=sm('0',windU()); } }
     return {lbl:FLD_LBL[L10()][k]||k,val,cls}; }; }
 renderFields=function(){ const el=$('#gfields'); if(!el) return;
-  el.innerHTML=CFG.fields.slice(0,12).map((k,i)=>{ const f=fieldVal(k); let lb=f.lbl; if(CFG.lang==='ru'&&!NMAG()) lb=lb.replace('ЗМПУ','ЗИПУ').replace('ФМПУ','ФИПУ'); return `<button class="gf ${f.cls}" data-act="fieldPick" data-i="${i}"><span class="k">${lb}</span><span class="v">${f.val}</span></button>`; }).join(''); };
-{ const st=document.createElement('style'); st.textContent=`@media (min-width:700px){.gfields{grid-template-columns:repeat(6,minmax(0,1fr))}}`; document.head.appendChild(st); }
+  el.innerHTML=CFG.fields.slice(0,16).map((k,i)=>{ const f=fieldVal(k); let lb=f.lbl; if(CFG.lang==='ru'&&!NMAG()) lb=lb.replace('ЗМПУ','ЗИПУ').replace('ФМПУ','ФИПУ'); return `<button class="gf ${f.cls}" data-act="fieldPick" data-i="${i}"><span class="k">${lb}</span><span class="v">${f.val}</span></button>`; }).join(''); };
+{ const st=document.createElement('style'); st.textContent=`@media (min-width:700px){.gfields{grid-template-columns:repeat(8,minmax(0,1fr))}}.gfields .gf:nth-child(n+9){padding-top:3px;padding-bottom:3px;min-height:0}.gfields .gf:nth-child(n+9) .v{font-size:21px}`; document.head.appendChild(st); }
 try{ showHud(); }catch(e){}
 
 /* ================= boot ================= */
