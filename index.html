@@ -1434,7 +1434,7 @@ function nextName(prefix){let i=1;const names=new Set(MS.points.map(p=>p.name));
 function libVisible(p){ const s=CFG.libShow; if(!isVis(p)) return false; if(isAD(p)) return s.ad&&(s.small||!p.small); if(isNav(p)) return s.nav; if(HELT.has(p.type)) return s.hel!==false; if(OTHT.has(p.type)) return s.oth!==false; return s.wpt; }
 const allZones=()=>MS.zones.concat(LIB.zones);
 function depDate(r){ if(!r||!r.dep) return null; const [h,m]=r.dep.split(':').map(Number); if(!isFinite(h)||!isFinite(m)) return null; const d=new Date(); if(CFG.tz==='utc') d.setUTCHours(h,m,0,0); else d.setHours(h,m,0,0); return d; }
-function legParams(r,i){ const o=(r.lo&&r.lo[i])||{}; const g=k=>o[k]!=null?o[k]:r[k]; return {alt:g('alt'),tas:g('tas'),wd:g('wd'),ws:g('ws'),bank:o.bank!=null?o.bank:(r.bank||CFG.bank||30),ov:Object.values(o).some(v=>v!=null)}; }
+function legParams(r,i){ const o=(r.lo&&r.lo[i])||{}; const g=k=>o[k]!=null?o[k]:r[k]; return {alt:g('alt'),tas:g('tas'),wd:g('wd'),ws:g('ws'),bank:o.bank!=null?o.bank:(r.bank||CFG.bank||30),ov:Object.entries(o).some(([k,v])=>v!=null&&!((k==='wd'||k==='ws')&&r.wn&&r.wn.legs&&r.wn.legs[i]&&!(r.wn.man&&r.wn.man[i])))}; }
 function msa(x){ if(x==null) return null; return CFG.alt==='ft'?Math.ceil((x/M_FT+1000)/100)*100*M_FT:Math.ceil((x+300)/50)*50; }
 /* angle of turn (УР) at a waypoint: + right, − left. Shown for information only; routes are drawn as straight legs. */
 function turnAngle(a,b,c){ const inC=n360(inverse(b.lat,b.lon,a.lat,a.lon).az1+180), outC=inverse(b.lat,b.lon,c.lat,c.lon).az1; const d=((outC-inC+540)%360)-180; return {ur:d,outC}; }
@@ -1664,11 +1664,11 @@ function renderMap(){
     r.wpts.forEach(id=>inRoute.add(id));
     const pts=routePts(r); if(pts.length<2) return; const act=r.id===FLY.routeId||(VIEW.sub==='routeEdit'&&VIEW.id===r.id);
     /* route as on the unit's OFP chart: thin blue line on a white edge; distance in black and course in red written along the leg */
-    const trk=(CFG.rteRound===false||CFG.rteRound==='0')?routeTrack(r):procPath(pts,i=>{ const lp=legParams(r,Math.max(0,i-1)); return turnR((lp.tas||111.1)*3.6,lp.bank); });
+    const RT=routeTurns(r), trk=RT.line;
     gRoutes.addLayer(L.polyline(trk,{className:'rte-case',weight:act?5.5:4.5,interactive:false}));
     const line=L.polyline(trk,{className:'rte'+(act?' active':''),weight:act?2.8:2.2,bubblingMouseEvents:false});
     line.on('click',e=>{ if(MODE) return handleModeClick(e.latlng,null); openView('cat','routeEdit',r.id); });
-    gRoutes.addLayer(line);
+    gRoutes.addLayer(line); wnDrawRoute(r,act,RT);
     if(act||MS.routes.filter(routeShown).length<4) routeLegs(r).forEach(l=>{
       const pa=map.latLngToLayerPoint([l.a.lat,l.a.lon]), pb=map.latLngToLayerPoint([l.b.lat,l.b.lon]), dx=pb.x-pa.x, dy=pb.y-pa.y, px=Math.hypot(dx,dy);
       if(px<34) return;
@@ -5347,6 +5347,98 @@ Object.assign(ACT,{ dlq:()=>{ if(CFG.layer==='custom'||!LAYERS[CFG.layer]||!LAYE
 { const _ld=ACT.offDelL; ACT.offDelL=async d=>{ await _ld(d); delete DLM.maps[d.k]; dlSave(); applyZoomLim(); try{ offDlgR(); renderLayerMenu(); }catch(x){} }; }
 Object.assign(RU,{'Stored':'Загружено','Offline the map is limited to this range.':'Без интернета карта ограничена этим диапазоном.','Delete':'Удалить','This map cannot be downloaded.':'Эту карту нельзя скачать.','Download map':'Скачать карту'});
 { const st=document.createElement('style'); st.textContent=`.dlq-has{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-top:12px;padding:10px 12px;border-radius:10px;background:rgba(61,224,122,.1);border:1px solid rgba(61,224,122,.45);font-size:14px}.dlq-has small{opacity:.8}#offDlg .off-box select{font-size:16px;min-height:44px}`; document.head.appendChild(st); }
+
+/* ================= route turns drawn as real arcs (bank + speed + wind) and forecast winds / drift angle / heading per leg ================= */
+const G0=9.80665;
+const wnVec=(wd,ws)=>(wd==null||!ws)?[0,0]:[-ws*Math.sin(rad(wd)),-ws*Math.cos(rad(wd))];
+const wnFrom=(u,v)=>({ws:Math.hypot(u,v),wd:Math.hypot(u,v)<1e-6?null:n360(deg(Math.atan2(-u,-v)))});
+/* turn flown at constant TAS and bank in a steady wind: the ground track is a trochoid, the lead distance is solved so that the track joins the next leg exactly */
+function turnSim(A,B,C,tas,bank,wa,wb){
+  const k=Math.cos(B.lat*Math.PI/180), M=111320, xy=p=>[(p.lon-B.lon)*M*k,(p.lat-B.lat)*M], ll=q=>[B.lat+q[1]/M,B.lon+q[0]/(M*k)];
+  const a=xy(A), c=xy(C), la=Math.hypot(a[0],a[1]), lc=Math.hypot(c[0],c[1]); if(la<50||lc<50) return null;
+  const d1=[-a[0]/la,-a[1]/la], d2=[c[0]/lc,c[1]/lc], cr=d1[0]*d2[1]-d1[1]*d2[0], dt=d1[0]*d2[0]+d1[1]*d2[1], ur=-deg(Math.atan2(cr,dt));
+  if(Math.abs(ur)<1.5||Math.abs(ur)>178) return null; const s=cr<0?1:-1;
+  const w1=wnVec(wa&&wa.wd,wa&&wa.ws), w2=wnVec(wb&&wb.wd,wb&&wb.ws), W=[(w1[0]+w2[0])/2,(w1[1]+w2[1])/2], wm=wnFrom(W[0],W[1]);
+  const tc1=n360(deg(Math.atan2(d1[0],d1[1]))), tc2=n360(deg(Math.atan2(d2[0],d2[1])));
+  let t1=windTri(tc1,tas,wm.wd,wm.ws), t2=windTri(tc2,tas,wm.wd,wm.ws), Wx=W; if(t1.impossible||t2.impossible){ t1={th:tc1}; t2={th:tc2}; Wx=[0,0]; }
+  const om=G0*Math.tan(rad(clamp(bank,5,80)))/tas, D=rad(((s*(t2.th-t1.th))%360+360)%360); if(!(D>0)) return null;
+  const n=Math.max(16,Math.ceil(deg(D)/2.5)), ds=D/n, dtm=ds/om, P=[[0,0]]; let x=0,y=0;
+  for(let q=0;q<n;q++){ const H=rad(t1.th)+s*(q+.5)*ds; x+=(tas*Math.sin(H)+Wx[0])*dtm; y+=(tas*Math.cos(H)+Wx[1])*dtm; P.push([x,y]); }
+  const cx=(p,q)=>p[0]*q[1]-p[1]*q[0], den=cx(d2,d1); if(Math.abs(den)<1e-6) return null;
+  const Ld=cx(d2,P[n])/den; if(!isFinite(Ld)||Ld>0.95*Math.min(la,lc)||Ld<-tas/om) return null;
+  const S=[-d1[0]*Ld,-d1[1]*Ld], pts=P.map(p=>ll([S[0]+p[0],S[1]+p[1]]));
+  return {pts,start:pts[0],end:pts[n],mid:pts[n>>1],B:[B.lat,B.lon],ur,lead:Ld,R:tas/om,rate:deg(om),time:D/om,tas,bank,wind:Wx[0]||Wx[1]?wm:null};
+}
+function routeTurns(r){ const pts=routePts(r); if(pts.length<2) return {line:[],arcs:[]};
+  if(CFG.rteRound===false||CFG.rteRound==='0') return {line:routeTrack(r),arcs:[]};
+  const line=[[pts[0].lat,pts[0].lon]], arcs=[];
+  for(let i=1;i<pts.length-1;i++){ const la=legParams(r,i-1), lb=legParams(r,i), tas=la.tas||lb.tas||111.1, bank=la.bank||30;
+    const R=turnSim(pts[i-1],pts[i],pts[i+1],tas,bank,la,lb);
+    if(!R){ line.push([pts[i].lat,pts[i].lon]); continue; } R.i=i; arcs.push(R); R.pts.forEach(p=>line.push(p)); }
+  line.push([pts[pts.length-1].lat,pts[pts.length-1].lon]); return {line,arcs}; }
+function wnDrawRoute(r,act,RT){ if(!RT) return;
+  RT.arcs.forEach(a=>{ gRoutes.addLayer(L.polyline(a.pts,{color:'#ff8a00',weight:act?6:4.5,opacity:.95,className:'rte-arc',interactive:false,lineCap:'round'}));
+    if(act){ [a.start,a.end].forEach(p=>gRoutes.addLayer(L.circleMarker(p,{radius:3.5,color:'#000',weight:1,fillColor:'#ffd60a',fillOpacity:1,interactive:false})));
+      const ps=map.latLngToLayerPoint(a.start), pe=map.latLngToLayerPoint(a.end); if(ps.distanceTo(pe)<34) return;
+      const pm=map.latLngToLayerPoint(a.mid), pb=map.latLngToLayerPoint(a.B); let vx=pm.x-pb.x, vy=pm.y-pb.y; const vl=Math.hypot(vx,vy)||1; vx=vx/vl; vy=vy/vl; vx=vx*(84+14); vy=vy*(26+14);
+      const html=`<span class="arc-lbl" style="transform:translate(${vx.toFixed(0)}px,${vy.toFixed(0)}px) rotate(var(--unrot,0deg)) translate(-50%,-50%)"><b>${a.ur>0?'↻':'↺'} ${Math.abs(Math.round(a.ur))}°</b> R ${fmtDist(a.R)} · ${Math.round(a.bank)}° · ${Math.round(spdOut(a.tas))} ${spdU()}<small>${t('lead {d} · {s} s',{d:fmtDist(Math.max(0,a.lead)),s:Math.round(a.time)})}</small></span>`;
+      gRoutes.addLayer(L.marker(a.mid,{interactive:false,icon:lblIcon(html)})); } });
+  if(act||MS.routes.filter(routeShown).length<4) routeLegs(r).forEach(l=>{ if(l.wd==null||!l.ws) return;
+    const pa=map.latLngToLayerPoint([l.a.lat,l.a.lon]), pb=map.latLngToLayerPoint([l.b.lat,l.b.lon]), dx=pb.x-pa.x, dy=pb.y-pa.y, px=Math.hypot(dx,dy); if(px<80) return;
+    let nx=-dy/px, ny=dx/px; if(ny<0){ nx=-nx; ny=-ny; } const off=px>150?34:30, m=interp(l.a.lat,l.a.lon,l.b.lat,l.b.lon,.5);
+    const hold=l.imp?'':`${abN('MH')} <b>${fmtBrg(legH(l))}</b> · ${ab('WCA')} <b>${fmtWca(l.wca)}</b>`;
+    const html=`<span class="wn-lbl${act?'':' dim'}" style="transform:translate(${(nx*off).toFixed(1)}px,${(ny*off).toFixed(1)}px) rotate(var(--unrot,0deg)) translate(-50%,-50%)"><i style="transform:rotate(calc(${Math.round(l.wd)}deg - var(--unrot,0deg)))">↓</i><span><u>${t('from')} <b>${fmtBrg(l.wd)}</b>/${Math.round(windOut(l.ws))}</u><small>${hold}</small></span></span>`;
+    gRoutes.addLayer(L.marker([m.lat,m.lon],{interactive:false,icon:lblIcon(html)})); }); }
+/* --- forecast wind along the route: ECMWF IFS 0.25° (weight 2) + NOAA GFS + DWD ICON via Open-Meteo, pressure levels interpolated to the flight altitude, hourly interpolated to the time over each leg --- */
+const WN={busy:false,err:'',seen:'',n:0};
+const WN_LV=[1000,950,925,900,850,800,700,600,500,400,300,250,200], WN_SH=[10,80,120,180], WN_MD=[['ecmwf_ifs025',2,'ECMWF IFS'],['gfs_global',1,'GFS'],['icon_global',1,'ICON']];
+function wnVars(){ const v=[]; WN_SH.forEach(h=>v.push(`wind_speed_${h}m`,`wind_direction_${h}m`)); WN_LV.forEach(l=>v.push(`wind_speed_${l}hPa`,`wind_direction_${l}hPa`,`geopotential_height_${l}hPa`)); return v.join(','); }
+function wnProf(o,m,ts){ const H=o&&o.hourly; if(!H||!H.time) return null; const T=H.time.map(s=>Date.parse(s+':00Z')); let i1=T.findIndex(x=>x>=ts); if(i1<0) i1=T.length-1; const i0=Math.max(0,i1-1), f=T[i1]===T[i0]?0:clamp((ts-T[i0])/(T[i1]-T[i0]),0,1), el=o.elevation||0, out=[];
+  const at=(k)=>{ const a=H[k+'_'+m]; if(!a) return null; const x=a[i0], y=a[i1]; return x==null||y==null?null:x+(y-x)*f; };
+  const uv=(sk,dk)=>{ const a=H[sk+'_'+m], b=H[dk+'_'+m]; if(!a||!b||a[i0]==null||a[i1]==null||b[i0]==null||b[i1]==null) return null; const p=wnVec(b[i0],a[i0]), q=wnVec(b[i1],a[i1]); return [p[0]+(q[0]-p[0])*f,p[1]+(q[1]-p[1])*f]; };
+  WN_SH.forEach(h=>{ const w=uv(`wind_speed_${h}m`,`wind_direction_${h}m`); if(w) out.push({h:el+h,u:w[0],v:w[1]}); });
+  WN_LV.forEach(l=>{ const z=at(`geopotential_height_${l}hPa`), w=uv(`wind_speed_${l}hPa`,`wind_direction_${l}hPa`); if(z!=null&&w&&z>el+250) out.push({h:z,u:w[0],v:w[1]}); });
+  out.sort((a,b)=>a.h-b.h); return out.length?out:null; }
+function wnAt(prof,alt){ if(!prof) return null; if(alt<=prof[0].h) return [prof[0].u,prof[0].v]; const L_=prof[prof.length-1]; if(alt>=L_.h) return [L_.u,L_.v];
+  for(let i=1;i<prof.length;i++){ if(alt<=prof[i].h){ const a=prof[i-1], b=prof[i], f=(alt-a.h)/(b.h-a.h); return [a.u+(b.u-a.u)*f,a.v+(b.v-a.v)*f]; } } return null; }
+function wnSig(r){ const Ls=routeLegs(r); let ca=0; return Ls.map(l=>{ ca+=l.dist/(l.tas||111.1); return [l.a.lat.toFixed(3),l.a.lon.toFixed(3),l.b.lat.toFixed(3),Math.round((l.alt||0)/100),Math.round(ca/900)].join(','); }).join(';')+'|'+(r.dep||'')+'|'+new Date().toISOString().slice(0,10); }
+async function wnFetch(r,manual){ if(WN.busy||!r) return; if(!navigator.onLine){ WN.err=t('no internet'); if(manual) toast(WN.err,true); wnUI(); return; }
+  const legs=routeLegs(r); if(!legs.length) return; WN.busy=true; WN.err=''; wnUI();
+  try{ const base=(depDate(r)||new Date()).getTime(), tm=legs.map(l=>base+((l.cumT||0)-(l.ete||0)/2)*1000), S=[];
+    legs.forEach((l,j)=>{ const n=Math.max(1,Math.min(4,Math.ceil(l.dist/50000))); for(let q=0;q<n;q++){ const p=interp(l.a.lat,l.a.lon,l.b.lat,l.b.lon,(q+.5)/n); S.push({j,lat:p.lat,lon:p.lon}); } });
+    const d0=new Date(Math.min(...tm)-3600e3).toISOString().slice(0,10), d1=new Date(Math.max(...tm)+3600e3).toISOString().slice(0,10), res=[], vars=wnVars(), mods=WN_MD.map(m=>m[0]).join(',');
+    for(let i=0;i<S.length;i+=6){ const c=S.slice(i,i+6), j=await httpJson(`https://api.open-meteo.com/v1/forecast?latitude=${c.map(p=>p.lat.toFixed(3)).join(',')}&longitude=${c.map(p=>p.lon.toFixed(3)).join(',')}&hourly=${vars}&models=${mods}&wind_speed_unit=ms&timezone=UTC&start_date=${d0}&end_date=${d1}`); (Array.isArray(j)?j:[j]).forEach((o,q)=>res[i+q]=o); }
+    const info={at:Date.now(),t:base,legs:[],man:(r.wn&&r.wn.man)||{},sig:wnSig(r),models:WN_MD.map(m=>m[2])}; r.lo=r.lo||[];
+    legs.forEach((l,j)=>{ const alt=l.alt!=null?l.alt:(r.alt!=null?r.alt:3000), per=[]; 
+      WN_MD.forEach(([m,wt])=>{ let su=0,sv=0,n=0; S.forEach((p,q)=>{ if(p.j!==j) return; const w=wnAt(wnProf(res[q],m,tm[j]),alt); if(w){ su+=w[0]; sv+=w[1]; n++; } }); if(n) per.push({m,wt,u:su/n,v:sv/n}); });
+      if(!per.length){ info.legs[j]=null; return; } const W=per.reduce((s,p)=>s+p.wt,0), u=per.reduce((s,p)=>s+p.u*p.wt,0)/W, v=per.reduce((s,p)=>s+p.v*p.wt,0)/W, f=wnFrom(u,v), spr=Math.max(...per.map(p=>Math.hypot(p.u-u,p.v-v)));
+      info.legs[j]={wd:f.wd==null?0:Math.round(f.wd),ws:+f.ws.toFixed(1),spr:+spr.toFixed(1),n:per.length,alt:Math.round(alt),tm:tm[j]};
+      if(!info.man[j]) r.lo[j]=Object.assign({},r.lo[j]||{},{wd:info.legs[j].wd,ws:info.legs[j].ws}); });
+    r.wn=info; save(); WN.seen=info.sig; WN.n++; refreshRoute&&refreshRoute(); renderMap(); wnUI(); if(manual) toast(t('Forecast winds applied to the route legs')); }
+  catch(e){ WN.err=String(e&&e.message||e); if(manual) toast(WN.err,true); }
+  WN.busy=false; wnUI(); }
+function wnCard(r){ const w=r.wn, tt=x=>new Date(x).toISOString().slice(11,16)+'Z', src=WN_MD.map(m=>m[2]).join(' + ');
+  const on=r.aw!==false;
+  return `<div class="card wn-card"><div class="leg-h" style="margin:0"><b>${t('Wind along the route')}</b></div>
+  <p class="note" style="margin:4px 0">${t('Forecast {s} (Open-Meteo): wind at the flight level of every leg, at the time you pass it. Weighted mean of the models; the spread shows how much they disagree.',{s:src})}</p>
+  <p class="note ${WN.err?'st-warn':''}" id="wnSt">${WN.busy?t('Loading…'):WN.err?esc(WN.err):w?t('Updated {a} · valid for {b}',{a:tt(w.at),b:tt(w.t)}):t('Not loaded yet.')}</p>
+  <div class="actions" style="margin:0"><button class="btn primary sm" data-act="wnGo"${WN.busy?' disabled':''}>${t('Update wind')}</button><button class="btn sm" data-act="wnAuto">${t('Auto')}: ${on?t('on'):t('off')}</button></div></div>`; }
+function wnLegLine(r,l){ const w=r.wn&&r.wn.legs&&r.wn.legs[l.i]; if(l.wd==null||!l.ws) return '';
+  return `<div class="leg-w"><span>${t('Wind from')} <b>${fmtBrg(l.wd)}</b> ${Math.round(windOut(l.ws))} ${windU()}</span><span>${ab('WCA')} <b>${l.imp?'—':fmtWca(l.wca)}</b>${l.wca?` <small>${l.wca>0?t('(wind from the left: heading to the right)'):t('(wind from the right: heading to the left)')}</small>`:''}</span><span>${t('Hold')} ${abN('MH')} <b>${l.imp?'—':fmtBrg(legH(l))}</b></span>${w?`<small>${t('forecast')} · ${t('spread')} ±${Math.round(windOut(w.spr))} ${windU()}</small>`:''}</div>`; }
+{ const _nl=navlogHtml; navlogHtml=function(r){ let h=_nl(r); const Ls=routeLegs(r); let i=0; h=h.replace(/<\/button><\/li>/g,()=>{ const l=Ls[i++]; return (l?wnLegLine(r,l):'')+'</button></li>'; }); return wnCard(r)+h; }; }
+function wnUI(){ const n=$('#navlog'), r=Rt(VIEW.id); if(n&&r&&VIEW.sub==='routeEdit') n.innerHTML=navlogHtml(r); }
+Object.assign(ACT,{ wnGo:()=>{ const r=Rt(VIEW.id)||Rt(FLY.routeId); if(r){ r.aw=true; wnFetch(r,true); } },
+  wnAuto:()=>{ const r=Rt(VIEW.id); if(!r) return; r.aw=r.aw===false; save(); wnUI(); if(r.aw!==false) wnFetch(r,true); } });
+{ const _lo=ON.lo; ON.lo=el=>{ _lo(el); if(el.dataset.k==='wd'||el.dataset.k==='ws'){ const r=Rt(VIEW.id); if(r){ r.wn=r.wn||{man:{}}; r.wn.man=r.wn.man||{}; r.wn.man[VIEW.leg]=true; } } }; }
+{ const _lc=ACT.legClear; ACT.legClear=()=>{ const r=Rt(VIEW.id); if(r&&r.wn&&r.wn.man) delete r.wn.man[VIEW.leg]; _lc(); }; }
+/* automatic: when the active / edited route changes (or the forecast is older than an hour) and nothing is typed for a few seconds, fetch the wind again */
+setInterval(()=>{ try{ const r=(VIEW.sub==='routeEdit'&&Rt(VIEW.id))||Rt(FLY.routeId); if(!r||r.aw===false||WN.busy||!navigator.onLine||routePts(r).length<2) return;
+  const sg=wnSig(r), stale=!r.wn||Date.now()-r.wn.at>3600e3||r.wn.sig!==sg; if(!stale){ WN.seen=sg; return; }
+  if(WN.seen!==sg){ WN.seen=sg; WN.tk=0; return; } WN.tk=(WN.tk||0)+1; if(WN.tk>=2){ WN.tk=0; wnFetch(r,false); } }catch(e){} },3000);
+Object.assign(RU,{'Wind along the route':'Ветер по маршруту','Forecast {s} (Open-Meteo): wind at the flight level of every leg, at the time you pass it. Weighted mean of the models; the spread shows how much they disagree.':'Прогноз {s} (Open-Meteo): ветер на высоте полёта по каждому участку, на время его пролёта. Взвешенное среднее моделей; разброс показывает, насколько они расходятся.','Updated {a} · valid for {b}':'Обновлено {a} · на {b}','Not loaded yet.':'Ещё не загружен.','Update wind':'Обновить ветер','Auto':'Авто','from':'с','Wind from':'Ветер дует с','Hold':'Держать','forecast':'прогноз','spread':'разброс','(wind from the left: heading to the right)':'(ветер слева: курс правее ЗПУ)','(wind from the right: heading to the left)':'(ветер справа: курс левее ЗПУ)','lead {d} · {s} s':'упреждение {d} · {s} с'});
+{ const st=document.createElement('style'); st.textContent=`.arc-lbl,.wn-lbl{position:absolute;left:0;top:0;white-space:nowrap;pointer-events:none;font:700 10.5px/1.15 var(--f-display);color:#000;background:rgba(255,255,255,.92);border:1px solid #ff8a00;border-radius:5px;padding:2px 5px;display:flex;flex-direction:column;align-items:flex-start}
+.arc-lbl small,.wn-lbl small{font-size:10.5px;font-weight:600;color:#333}.arc-lbl b{color:#c25500}.wn-lbl{flex-direction:row;align-items:center;gap:4px;border-color:#1f6fd1}.wn-lbl>span{display:flex;flex-direction:column}.wn-lbl u{text-decoration:none}.wn-lbl i{font-style:normal;font-size:15px;line-height:1;color:#1f6fd1;display:inline-block}.wn-lbl.dim{opacity:.8}.wn-lbl b{color:#1f6fd1}
+.leg-w{display:flex;flex-wrap:wrap;gap:2px 12px;margin-top:4px;padding:4px 8px;border-left:3px solid #1f6fd1;background:rgba(31,111,209,.1);font-size:13px;color:var(--fg)}.leg-w small{opacity:.75;flex:0 0 100%}.leg-w b{font-weight:800}`; document.head.appendChild(st); }
 
 /* ================= boot ================= */
 (()=>{ let seed=null; try{ const tx=$('#fmn-seed').textContent.trim(); if(tx) seed=JSON.parse(tx); }catch(e){}
