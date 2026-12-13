@@ -1877,13 +1877,18 @@ function stopGPS(){ if(FLY.watch!=null) navigator.geolocation.clearWatch(FLY.wat
 function startSim(){
   const r=Rt(FLY.routeId), pts=routePts(r); if(pts.length<2){toast(t('Activate a route with at least two waypoints.'));return;}
   if(FLY.gps) stopGPS(); FLY.sim=true; FLY.leg=1; FLY.direct=null; FLY.simState={leg:1,along:0}; FLY.hist=[];
+  const build=(RT)=>{ const P=[],D=[],G=[]; let d=0; RT.legs.forEach((pl,k)=>{ pl.forEach((q,m)=>{ if(k>0&&m===0) return; if(P.length){ d+=inverse(P[P.length-1][0],P[P.length-1][1],q[0],q[1]).dist; } P.push(q); D.push(d); G.push(k); }); }); return {P,D,G,tot:d}; };
   const tick=()=>{ const r=Rt(FLY.routeId), pts=routePts(r); if(pts.length<2){stopSim();return;}
-    const st=FLY.simState;
-    let a=pts[st.leg-1],b=pts[st.leg],inv=inverse(a.lat,a.lon,b.lat,b.lon), lp=legParams(r,st.leg-1), w=windTri(inv.az1,lp.tas,lp.wd,lp.ws);
-    const gs=(w.gs||lp.tas||100); st.along+=gs*FLY.simMult;
-    while(st.along>inv.dist){ st.along-=inv.dist; st.leg++; if(st.leg>=pts.length){st.leg=1;st.along=0;FLY.leg=1;} a=pts[st.leg-1];b=pts[st.leg];inv=inverse(a.lat,a.lon,b.lat,b.lon); lp=legParams(r,st.leg-1); }
-    const p=direct(a.lat,a.lon,inv.az1,st.along), trk=inverse(p.lat,p.lon,b.lat,b.lon).az1;
-    ingest({lat:p.lat,lon:p.lon,alt:lp.alt,spd:gs,trk,acc:5,t:Date.now(),sim:true}); };
+    const st=FLY.simState, RT=routeTurns(r); if(st.RT!==RT){ st.RT=RT; st.path=build(RT); } const pa=st.path;
+    if(!pa.P.length){ stopSim(); return; }
+    /* fly the planned track including the turn arcs, so the aircraft turns at the set bank instead of snapping onto the next leg */
+    if(st.along>=pa.tot){ st.along=0; FLY.leg=1; }
+    let k=st.k||0; if(k>=pa.D.length||pa.D[k]>st.along) k=0; while(k<pa.D.length-2&&pa.D[k+1]<=st.along) k++; st.k=k;
+    const A=pa.P[k], B=pa.P[Math.min(k+1,pa.P.length-1)], iv=inverse(A[0],A[1],B[0],B[1]), lp=legParams(r,pa.G[k]);
+    const w=windTri(iv.az1,lp.tas,lp.wd,lp.ws), gs=(w.gs||lp.tas||100);
+    const pp=direct(A[0],A[1],iv.az1,Math.max(0,Math.min(iv.dist,st.along-pa.D[k])));
+    st.along+=gs*FLY.simMult;
+    ingest({lat:pp.lat,lon:pp.lon,alt:lp.alt,spd:gs,trk:iv.az1,acc:5,t:Date.now(),sim:true}); };
   tick(); FLY.simT=setInterval(tick,1000); wake(true); showHud(); renderPanel(); renderStatus();
 }
 function stopSim(){ clearInterval(FLY.simT); FLY.simT=null; if(FLY.sim){FLY.sim=false;wake(false);} renderPanel(); renderStatus(); }
