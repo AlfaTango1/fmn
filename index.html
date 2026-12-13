@@ -1445,14 +1445,14 @@ function routeLegs(r){
   for(let i=1;i<pts.length;i++){
     const a=pts[i-1],b=pts[i],inv0=inverse(a.lat,a.lon,b.lat,b.lon), p=legParams(r,i-1);
     /* flown leg: from the end of the turn at the previous point to the end of the turn at this point; course = the straight part between the arcs */
-    let inv=inv0; const A0=arcAt[i-1], A1=arcAt[i];
-    if(RT&&(A0||A1)){ const s0=A0?A0.end:[a.lat,a.lon], s1=A1?A1.start:[b.lat,b.lon]; if(Math.abs(s0[0]-s1[0])+Math.abs(s0[1]-s1[1])>1e-7){ const iv=inverse(s0[0],s0[1],s1[0],s1[1]); const dd=RT.legs[i-1]?plen(RT.legs[i-1]):iv.dist; inv={...iv,dist:dd}; } }
+    let inv=inv0, s0x=null, s1x=null; const A0=arcAt[i-1], A1=arcAt[i];
+    if(RT&&(A0||A1)){ const s0=A0?A0.end:[a.lat,a.lon], s1=A1?A1.start:[b.lat,b.lon]; if(Math.abs(s0[0]-s1[0])+Math.abs(s0[1]-s1[1])>1e-7){ const iv=inverse(s0[0],s0[1],s1[0],s1[1]); const dd=RT.legs[i-1]?plen(RT.legs[i-1]):iv.dist; inv={...iv,dist:dd}; s0x=s0; s1x=s1; } }
     const w=windTri(inv.az1,p.tas,p.wd,p.ws); const sdist=inv0.dist;
     cum+=inv.dist; const ete=w.gs?inv.dist/w.gs:null; if(ete!=null&&cumT!=null) cumT+=ete; else cumT=null;
     const burn=(ete!=null&&r.ff)?ete/3600*r.ff:null; if(fuel!=null&&burn!=null) fuel-=burn;
     const maxT=r.profile&&r.profile.legMax?r.profile.legMax[i-1]:null;
     let turn=null; if(i<pts.length-1){ const ta=turnAngle(a,b,pts[i+1]); if(Math.abs(ta.ur)>=1) turn={ur:ta.ur,mc:n360(ta.outC-v),tc:n360(ta.outC),bank:p.bank,tasNext:legParams(r,i).tas}; }
-    legs.push({i:i-1,a,b,tc:inv.az1,mc:n360(inv.az1-v),dist:inv.dist,sdist,cum,...p,wca:w.wca,th:w.th,mh:w.th!=null?n360(w.th-v):null,gs:w.gs,imp:!!w.impossible,
+    legs.push({i:i-1,a,b,tc:inv.az1,mc:n360(inv.az1-v),dist:inv.dist,sdist,s0:s0x,s1:s1x,cum,...p,wca:w.wca,th:w.th,mh:w.th!=null?n360(w.th-v):null,gs:w.gs,imp:!!w.impossible,
       ete,cumT,eta:dep&&cumT!=null?new Date(dep.getTime()+cumT*1000):null,burn,fuelRem:r.fuel0!=null&&burn!=null?fuel:null,maxT,msa:msa(maxT),turn});
   }
   return legs;
@@ -1676,9 +1676,9 @@ function renderMap(){
     line.on('click',e=>{ if(MODE) return handleModeClick(e.latlng,null); openView('cat','routeEdit',r.id); });
     gRoutes.addLayer(line); wnDrawRoute(r,act,RT);
     if(act||MS.routes.filter(routeShown).length<4) routeLegs(r).forEach(l=>{
-      const pa=map.latLngToLayerPoint([l.a.lat,l.a.lon]), pb=map.latLngToLayerPoint([l.b.lat,l.b.lon]), dx=pb.x-pa.x, dy=pb.y-pa.y, px=Math.hypot(dx,dy);
+      const S0=l.s0||[l.a.lat,l.a.lon], S1=l.s1||[l.b.lat,l.b.lon], pa=map.latLngToLayerPoint(S0), pb=map.latLngToLayerPoint(S1), dx=pb.x-pa.x, dy=pb.y-pa.y, px=Math.hypot(dx,dy);
       if(px<34) return;
-      const ang=Math.atan2(dy,dx)*180/Math.PI, flip=Math.abs(ang)>90, rot=flip?ang+180:ang, crs=fmtBrg(legC(l)), dT=fmtDistN(l.dist), m=interp(l.a.lat,l.a.lon,l.b.lat,l.b.lon,.5);
+      const ang=Math.atan2(dy,dx)*180/Math.PI, flip=Math.abs(ang)>90, rot=flip?ang+180:ang, crs=fmtBrg(legC(l)), dT=fmtDistN(l.dist), m=interp(S0[0],S0[1],S1[0],S1[1],.5);
       let html;
       if(px>=118){ const c=`<b class="c">${flip?'←'+crs:crs+'→'}</b>`, d=`<b class="d">${dT}</b>`;
         html=`<span class="leg-in${act?'':' dim'}" style="transform:rotate(${rot.toFixed(1)}deg) translate(-50%,-50%)">${flip?c+d:d+c}</span>`; }
