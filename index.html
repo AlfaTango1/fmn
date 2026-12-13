@@ -2091,6 +2091,7 @@ function vRouteEdit(){
     <div class="grid2"><label class="f"><span>${t('Fuel at start ({u})',{u:ul(CFG.fuel)})}</span><input class="num" data-on="rf" data-k="fuel0" inputmode="decimal" value="${val(r.fuel0,x=>Math.round(fuelOut(x)))}" placeholder="${t('optional')}"></label>
       <label class="f"><span>${t('Fuel flow ({u}/h)',{u:ul(CFG.fuel)})}</span><input class="num" data-on="rf" data-k="ff" inputmode="decimal" value="${val(r.ff,x=>Math.round(fuelOut(x)))}" placeholder="${t('optional')}"></label></div>
   </div>
+  <div class="actions"><button class="btn primary" data-act="rtApply">${t('Save and apply to route')}</button></div>
   <h3>${t('Navigation log')}</h3>
   <p class="note">${t('Tap a leg to set its own altitude, speed or wind.')}</p>
   <div id="legEdit"></div>
@@ -2136,7 +2137,7 @@ function legEditHtml(r){
   <label class="f"><span>${t('Wind from (° true)')}</span><input class="num" data-on="lo" data-k="wd" inputmode="decimal" value="${val(o.wd,x=>Math.round(x))}" placeholder="${val(r.wd,x=>Math.round(x))}"></label>
   <label class="f"><span>${t('Wind speed ({u})',{u:windU()})}</span><input class="num" data-on="lo" data-k="ws" inputmode="decimal" value="${val(o.ws,x=>Math.round(windOut(x)))}" placeholder="${val(r.ws,x=>Math.round(windOut(x)))}"></label>
   <label class="f"><span>${t('Bank in turn at {p} (°)',{p:esc(l.b.name)})}</span><input class="num" data-on="lo" data-k="bank" inputmode="decimal" value="${val(o.bank,x=>x)}" placeholder="${r.bank||CFG.bank||30}"></label></div>
-  <div class="actions" style="margin:0"><button class="btn sm" data-act="legClear">${t('Use route values')}</button><button class="btn sm" data-act="legClose">${t('Close')}</button></div></div>`;
+  <div class="actions" style="margin:0"><button class="btn sm primary" data-act="rtApply">${t('Save and apply to route')}</button><button class="btn sm" data-act="legClear">${t('Use route values')}</button><button class="btn sm" data-act="legClose">${t('Close')}</button></div></div>`;
 }
 function profileHtml(r){
   const legs=routeLegs(r); if(legs.length<1) return `<p class="note">${t('Add waypoints first.')}</p>`;
@@ -2847,6 +2848,7 @@ const ON={
     if(k==='name') r.name=v; else if(k==='alt') r.alt=altIn(num(v)); else if(k==='tas') r.tas=spdIn(num(v));
     else if(k==='wd') r.wd=num(v)==null?null:n360(num(v)); else if(k==='ws') r.ws=windIn(num(v))||0;
     else if(k==='magVar'){ r.magVar=num(v); r.varSrc=r.magVar==null?null:'manual'; }
+    else if(k==='bank'){ const b=num(v); r.bank=b==null?null:clamp(b,5,80); }
     else if(k==='dep') r.dep=v; else if(k==='fuel0') r.fuel0=fuelIn(num(v)); else if(k==='ff') r.ff=fuelIn(num(v));
     save(); refreshRoute(); clearTimeout(rfT); rfT=setTimeout(()=>{renderMap(); if(r.id===FLY.routeId) navUpdate();},400); },
   lo:el=>{ const r=Rt(VIEW.id), i=VIEW.leg; if(i==null) return; r.lo=r.lo||[]; const o=r.lo[i]||(r.lo[i]={}); const k=el.dataset.k, v=num(el.value);
@@ -5398,13 +5400,11 @@ function routeTurns(r){ const pts=routePts(r); if(pts.length<2) return {line:[],
     if(arc){ arcs.push(arc); arc.pts.slice(1).forEach(q=>{ line.push(q); lp.push(q); }); cur=arc.end; } else cur=P(i);
     legs.push(lp); }
   return {line,arcs,legs}; }
+function arcInfoHtml(a){ return `<b style="color:#c25500">${a.ur>0?'↻':'↺'} ${Math.abs(Math.round(a.ur))}°</b><br>R ${fmtDist(a.R)} · ${Math.round(a.bank)}° · ${Math.round(spdOut(a.tas))} ${spdU()}<br><small>${a.over?t('turn starts over the point · {s} s',{s:Math.round(a.time)}):t('lead {d} · {s} s',{d:fmtDist(Math.max(0,a.lead)),s:Math.round(a.time)})}</small>`; }
 function wnDrawRoute(r,act,RT){ if(!RT) return;
   RT.arcs.forEach(a=>{ gRoutes.addLayer(L.polyline(a.pts,{color:'#ff8a00',weight:act?6:4.5,opacity:.95,className:'rte-arc',interactive:false,lineCap:'round'}));
-    if(act){ [a.start,a.end].forEach(p=>gRoutes.addLayer(L.circleMarker(p,{radius:3.5,color:'#000',weight:1,fillColor:'#ffd60a',fillOpacity:1,interactive:false})));
-      const ps=map.latLngToLayerPoint(a.start), pe=map.latLngToLayerPoint(a.end); if(ps.distanceTo(pe)<34) return;
-      const pm=map.latLngToLayerPoint(a.mid), pb=map.latLngToLayerPoint(a.B); let vx=pm.x-pb.x, vy=pm.y-pb.y; const vl=Math.hypot(vx,vy)||1; vx=vx/vl; vy=vy/vl; vx=vx*(84+14); vy=vy*(26+14);
-      const html=`<span class="arc-lbl" style="transform:translate(${vx.toFixed(0)}px,${vy.toFixed(0)}px) rotate(var(--unrot,0deg)) translate(-50%,-50%)"><b>${a.ur>0?'↻':'↺'} ${Math.abs(Math.round(a.ur))}°</b> R ${fmtDist(a.R)} · ${Math.round(a.bank)}° · ${Math.round(spdOut(a.tas))} ${spdU()}<small>${a.over?t('turn starts over the point · {s} s',{s:Math.round(a.time)}):t('lead {d} · {s} s',{d:fmtDist(Math.max(0,a.lead)),s:Math.round(a.time)})}</small></span>`;
-      gRoutes.addLayer(L.marker(a.mid,{interactive:false,icon:lblIcon(html)})); } }); }
+    const hit=L.polyline(a.pts,{color:'#000',weight:26,opacity:0,className:'rte-arc-hit',interactive:true}); hit.on('click',e=>{ L.DomEvent.stopPropagation(e); L.popup({closeButton:false,autoPanPadding:[10,80]}).setLatLng(e.latlng).setContent(arcInfoHtml(a)).openOn(map); }); gRoutes.addLayer(hit);
+    if(act){ [a.start,a.end].forEach(p=>gRoutes.addLayer(L.circleMarker(p,{radius:3.5,color:'#000',weight:1,fillColor:'#ffd60a',fillOpacity:1,interactive:false}))); } }); }
 /* --- forecast wind along the route: ECMWF IFS 0.25° (weight 2) + NOAA GFS + DWD ICON via Open-Meteo, pressure levels interpolated to the flight altitude, hourly interpolated to the time over each leg --- */
 const WN={busy:false,err:'',seen:'',n:0};
 const WN_LV=[1000,950,925,900,850,800,700,600,500,400,300,250,200], WN_SH=[10,80,120,180], WN_MD=[['ecmwf_ifs025',2,'ECMWF IFS'],['gfs_global',1,'GFS'],['icon_global',1,'ICON']];
@@ -5479,6 +5479,11 @@ renderFields=function(){ const el=$('#gfields'); if(!el) return;
 { const st=document.createElement('style'); st.textContent=`@media (min-width:700px){.gfields{grid-template-columns:repeat(8,minmax(0,1fr))}}.gf .k sub{font-size:.62em;vertical-align:baseline;position:relative;top:.25em;text-transform:lowercase;letter-spacing:0}`; document.head.appendChild(st); }
 try{ showHud(); }catch(e){}
 
+ACT.rtApply=()=>{ try{ document.activeElement&&document.activeElement.blur&&document.activeElement.blur(); }catch(e){}
+  document.querySelectorAll('[data-on="rf"],[data-on="lo"]').forEach(el=>{ try{ (ON[el.dataset.on])(el); }catch(e){} });
+  const r=Rt(VIEW.id); if(r){ r.aw=r.aw; save(); try{ refreshRoute(); }catch(e){} legKey=''; renderMap(); if(r.id===FLY.routeId) navUpdate(); }
+  toast(t('Saved — applied to the route')); };
+Object.assign(RU,{'Save and apply to route':'Сохранить и применить к маршруту','Saved — applied to the route':'Сохранено — применено к маршруту'});
 /* ================= boot ================= */
 (()=>{ let seed=null; try{ const tx=$('#fmn-seed').textContent.trim(); if(tx) seed=JSON.parse(tx); }catch(e){}
   const fresh=!lsGet('fmn.mission.v1');
