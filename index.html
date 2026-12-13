@@ -1440,13 +1440,19 @@ function msa(x){ if(x==null) return null; return CFG.alt==='ft'?Math.ceil((x/M_F
 function turnAngle(a,b,c){ const inC=n360(inverse(b.lat,b.lon,a.lat,a.lon).az1+180), outC=inverse(b.lat,b.lon,c.lat,c.lon).az1; const d=((outC-inC+540)%360)-180; return {ur:d,outC}; }
 function routeLegs(r){
   const pts=routePts(r), v=routeVar(r), legs=[], dep=depDate(r); let cum=0, cumT=0, fuel=r.fuel0;
+  let RT=null; try{ RT=routeTurns(r); }catch(e){} const arcAt={}; if(RT) RT.arcs.forEach(a=>{ arcAt[a.i]=a; });
+  const plen=pl=>{ let d=0; for(let k=1;k<pl.length;k++) d+=inverse(pl[k-1][0],pl[k-1][1],pl[k][0],pl[k][1]).dist; return d; };
   for(let i=1;i<pts.length;i++){
-    const a=pts[i-1],b=pts[i],inv=inverse(a.lat,a.lon,b.lat,b.lon), p=legParams(r,i-1), w=windTri(inv.az1,p.tas,p.wd,p.ws);
+    const a=pts[i-1],b=pts[i],inv0=inverse(a.lat,a.lon,b.lat,b.lon), p=legParams(r,i-1);
+    /* flown leg: from the end of the turn at the previous point to the end of the turn at this point; course = the straight part between the arcs */
+    let inv=inv0; const A0=arcAt[i-1], A1=arcAt[i];
+    if(RT&&(A0||A1)){ const s0=A0?A0.end:[a.lat,a.lon], s1=A1?A1.start:[b.lat,b.lon]; if(Math.abs(s0[0]-s1[0])+Math.abs(s0[1]-s1[1])>1e-7){ const iv=inverse(s0[0],s0[1],s1[0],s1[1]); const dd=RT.legs[i-1]?plen(RT.legs[i-1]):iv.dist; inv={...iv,dist:dd}; } }
+    const w=windTri(inv.az1,p.tas,p.wd,p.ws); const sdist=inv0.dist;
     cum+=inv.dist; const ete=w.gs?inv.dist/w.gs:null; if(ete!=null&&cumT!=null) cumT+=ete; else cumT=null;
     const burn=(ete!=null&&r.ff)?ete/3600*r.ff:null; if(fuel!=null&&burn!=null) fuel-=burn;
     const maxT=r.profile&&r.profile.legMax?r.profile.legMax[i-1]:null;
     let turn=null; if(i<pts.length-1){ const ta=turnAngle(a,b,pts[i+1]); if(Math.abs(ta.ur)>=1) turn={ur:ta.ur,mc:n360(ta.outC-v),tc:n360(ta.outC),bank:p.bank,tasNext:legParams(r,i).tas}; }
-    legs.push({i:i-1,a,b,tc:inv.az1,mc:n360(inv.az1-v),dist:inv.dist,cum,...p,wca:w.wca,th:w.th,mh:w.th!=null?n360(w.th-v):null,gs:w.gs,imp:!!w.impossible,
+    legs.push({i:i-1,a,b,tc:inv.az1,mc:n360(inv.az1-v),dist:inv.dist,sdist,cum,...p,wca:w.wca,th:w.th,mh:w.th!=null?n360(w.th-v):null,gs:w.gs,imp:!!w.impossible,
       ete,cumT,eta:dep&&cumT!=null?new Date(dep.getTime()+cumT*1000):null,burn,fuelRem:r.fuel0!=null&&burn!=null?fuel:null,maxT,msa:msa(maxT),turn});
   }
   return legs;
@@ -5400,6 +5406,7 @@ function routeTurns(r){ const pts=routePts(r); if(pts.length<2) return {line:[],
     if(arc){ arcs.push(arc); arc.pts.slice(1).forEach(q=>{ line.push(q); lp.push(q); }); cur=arc.end; } else cur=P(i);
     legs.push(lp); }
   return {line,arcs,legs}; }
+{ const _rt=routeTurns, _c={k:'',v:null}; routeTurns=function(r){ const pts=routePts(r); const k=r.id+'|'+CFG.rteRound+'|'+CFG.turnMode+'|'+CFG.bank+'|'+pts.map((q,i)=>q.lat.toFixed(6)+','+q.lon.toFixed(6)+(i<pts.length-1?JSON.stringify(legParams(r,i)):'')).join(';'); if(_c.k===k&&_c.v) return _c.v; const v=_rt(r); _c.k=k; _c.v=v; return v; }; }
 function arcInfoHtml(a){ return `<b style="color:#c25500">${a.ur>0?'↻':'↺'} ${Math.abs(Math.round(a.ur))}°</b><br>R ${fmtDist(a.R)} · ${Math.round(a.bank)}° · ${Math.round(spdOut(a.tas))} ${spdU()}<br><small>${a.over?t('turn starts over the point · {s} s',{s:Math.round(a.time)}):t('lead {d} · {s} s',{d:fmtDist(Math.max(0,a.lead)),s:Math.round(a.time)})}</small>`; }
 function wnDrawRoute(r,act,RT){ if(!RT) return;
   RT.arcs.forEach(a=>{ gRoutes.addLayer(L.polyline(a.pts,{color:'#ff8a00',weight:act?6:4.5,opacity:.95,className:'rte-arc',interactive:false,lineCap:'round'}));
@@ -5417,7 +5424,7 @@ function wnProf(o,m,ts){ const H=o&&o.hourly; if(!H||!H.time) return null; const
   out.sort((a,b)=>a.h-b.h); return out.length?out:null; }
 function wnAt(prof,alt){ if(!prof) return null; if(alt<=prof[0].h) return [prof[0].u,prof[0].v]; const L_=prof[prof.length-1]; if(alt>=L_.h) return [L_.u,L_.v];
   for(let i=1;i<prof.length;i++){ if(alt<=prof[i].h){ const a=prof[i-1], b=prof[i], f=(alt-a.h)/(b.h-a.h); return [a.u+(b.u-a.u)*f,a.v+(b.v-a.v)*f]; } } return null; }
-function wnSig(r){ const Ls=routeLegs(r); let ca=0; return Ls.map(l=>{ ca+=l.dist/(l.tas||111.1); return [l.a.lat.toFixed(3),l.a.lon.toFixed(3),l.b.lat.toFixed(3),Math.round((l.alt||0)/100),Math.round(ca/900)].join(','); }).join(';')+'|'+(r.dep||'')+'|'+new Date().toISOString().slice(0,10); }
+function wnSig(r){ const Ls=routeLegs(r); let ca=0; return Ls.map(l=>{ ca+=(l.sdist||l.dist)/(l.tas||111.1); return [l.a.lat.toFixed(3),l.a.lon.toFixed(3),l.b.lat.toFixed(3),Math.round((l.alt||0)/100),Math.round(ca/900)].join(','); }).join(';')+'|'+(r.dep||'')+'|'+new Date().toISOString().slice(0,10); }
 async function wnFetch(r,manual){ if(WN.busy||!r) return; if(!navigator.onLine){ WN.err=t('no internet'); if(manual) toast(WN.err,true); wnUI(); return; }
   const legs=routeLegs(r); if(!legs.length) return; WN.busy=true; WN.err=''; wnUI();
   try{ const base=(depDate(r)||new Date()).getTime(), tm=legs.map(l=>base+((l.cumT||0)-(l.ete||0)/2)*1000), S=[];
