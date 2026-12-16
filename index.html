@@ -598,6 +598,9 @@ body{font-family:var(--f-display)}
 #tawsBan{position:fixed;left:50%;transform:translateX(-50%);top:calc(env(safe-area-inset-top) + 64px);z-index:1200;padding:10px 18px;border-radius:4px;font:800 17px/1.1 var(--f-display);letter-spacing:.08em;color:#fff;box-shadow:0 4px 18px rgba(0,0,0,.45);pointer-events:none}
 #tawsBan.tw2{background:#E8A400;color:#111} #tawsBan.tw3{background:#E0201B;animation:twb .6s steps(2) infinite}
 @keyframes twb{50%{opacity:.35}}
+#gpsBan{position:fixed;left:50%;transform:translateX(-50%);top:calc(var(--hud-h) + env(safe-area-inset-top,0px) + 12px);z-index:1190;padding:9px 16px;border-radius:4px;background:#E0201B;color:#fff;font:800 17px/1.2 var(--f-display);letter-spacing:.04em;text-align:center;white-space:nowrap;box-shadow:0 4px 18px rgba(0,0,0,.45);pointer-events:none}
+#gpsBan small{display:block;font-size:12px;font-weight:600;letter-spacing:0}
+body.gps-lost .ac-ico{opacity:.4}
 #synth{position:fixed;inset:0;z-index:1500;background:#000;display:flex;flex-direction:column}
 #synth[hidden]{display:none}
 #svC{flex:1;width:100%;min-height:0;display:block} #svP{height:150px;width:100%;display:block;border-top:1px solid #234}
@@ -905,7 +908,7 @@ table.asp-t{font-size:12px!important;border-collapse:collapse}
 .trf-tg{display:grid;grid-template-columns:1fr 1fr;gap:0 10px}.ht{position:relative}.ht-on{position:absolute;top:7px;right:7px;width:8px;height:8px;border-radius:50%;background:#34c759}
 </style>
 </head>
-<body><div id="tawsBan" hidden></div>
+<body><div id="tawsBan" hidden></div><div id="gpsBan" hidden></div>
 <div id="fmnIntro" role="dialog" aria-label="UzAIRFORCE Electronic Kneeboard">
 <style>
 #fmnIntro{position:fixed;inset:0;z-index:100000;background:#0a0c0f;color:#c9d1db;display:flex;flex-direction:column;align-items:center;justify-content:space-between;
@@ -1284,13 +1287,16 @@ const fmtLL=(lat,lon,f=CFG.coord)=>fmtAng(lat,f,'NS',2)+' '+fmtAng(lon,f,'EW',3)
 /* ================= settings & units ================= */
 const PRESETS={metric:{dist:'km',alt:'m',spd:'kmh',wind:'kmh',fuel:'kg'},icao:{dist:'NM',alt:'ft',spd:'kt',wind:'kt',fuel:'lb'}};
 const navLang=(navigator.language||'').toLowerCase();
-const DEF=Object.assign({lang:/^(ru|uz|kk|ky|tg|be|uk)/.test(navLang)?'ru':'en',units:'metric',coord:'DM',magVar:0,layer:'otm',customUrl:'',theme:'dark',mapNight:'navy',ovl:{hs:false,lbl:false,rd:false},tz:'local',altCorr:0,arrM:1500,alertM:4000,offZ0:7,offZ1:12,
+const DEF=Object.assign({lang:/^(ru|uz|kk|ky|tg|be|uk)/.test(navLang)?'ru':'en',units:'metric',coord:'DM',magVar:0,layer:'otm',customUrl:'',theme:'dark',mapNight:'navy',ovl:{hs:false,lbl:false,rd:false},tz:'local',altCorr:0,arrM:300,alertM:15000,alertInM:2000,offZ0:7,offZ1:12,
   libShow:{ad:true,nav:true,wpt:true,asp:true,small:false,rwy:true,proc:true,brd:true,hel:true,oth:true},onlyUZ:true,bank:30,brdWarnM:10000,north:'T'},PRESETS.metric);
 const CFG=Object.assign({},DEF,lsGet('fmn.settings.v2')||{});
 CFG.libShow=Object.assign({},DEF.libShow,CFG.libShow||{});
 const saveCfg=()=>lsSet('fmn.settings.v2',CFG);
 /* v7 navy redesign: move existing installs onto the navy map tint once */
 if(!CFG.v7){ CFG.v7=1; if(CFG.mapNight==='dim') CFG.mapNight='navy'; if(!CFG.ovl) CFG.ovl={hs:false,lbl:false,rd:false}; saveCfg(); }
+/* fast-jet defaults: existing installs still on the old 1.5 km arrival radius / 4 km zone warning are moved once, values set by hand are kept;
+   the "close to the edge" warning inside a zone keeps the distance it had */
+if(!CFG.fj1){ CFG.fj1=1; if(CFG.arrM===1500) CFG.arrM=300; if(CFG.alertM===4000) CFG.alertM=15000; else if(CFG.alertM!==15000) CFG.alertInM=CFG.alertM*.5; saveCfg(); }
 const SPD={kmh:3.6,kt:1.943844,mps:1};
 const distOut=m=>CFG.dist==='NM'?m/M_NM:m/1000;
 const distIn=v=>v==null?null:(CFG.dist==='NM'?v*M_NM:v*1000);
@@ -1846,7 +1852,7 @@ function onGpsFix(p){ if(!FLY.gps) return; const c=p.coords, now=p.timestamp||Da
     if(v<4&&d<Math.max(30,fx.acc*1.5)){ const pa=last.sacc||last.acc, P=pa*pa+(1.5*dt)**2, R=fx.acc*fx.acc, k=P/(P+R);
       fx.lat=last.lat+(fx.lat-last.lat)*k; fx.lon=last.lon+(fx.lon-last.lon)*k; fx.sacc=Math.sqrt(P*R/(P+R)); }
   }
-  const was=FLY.lastFix; FLY.lastFix=Date.now(); if(FLY.gpsLost||!was){ FLY.gpsLost=false; FLY.gpsErr=null; renderStatus(); }
+  const was=FLY.lastFix; FLY.lastFix=Date.now(); if(FLY.gpsLost||!was){ FLY.gpsLost=false; FLY.gpsErr=null; renderStatus(); gpsBan(); }
   ingest(fx);
   renderStatus();
 }
@@ -1858,6 +1864,11 @@ function compassOn(){ if(FLY.cmpOn) return;
   const go=()=>{ FLY.cmpOn=true; if('ondeviceorientationabsolute' in window) window.addEventListener('deviceorientationabsolute',h); else window.addEventListener('deviceorientation',h); };
   try{ if(window.DeviceOrientationEvent&&typeof DeviceOrientationEvent.requestPermission==='function') DeviceOrientationEvent.requestPermission().then(r=>{ if(r==='granted') go(); }).catch(()=>{}); else if(window.DeviceOrientationEvent) go(); }catch(e){} }
 function icoHdg(trk){ return (FLY.gs==null||FLY.gs<3)&&FLY.hdgDev!=null&&Date.now()-FLY.hdgDevT<3000&&!FLY.sim?FLY.hdgDev:trk; }
+/* no accepted fix for this long = GPS lost: 3 s in flight (750 m at 900 km/h), 12 s on the ground where fixes may come less often */
+const gpsLostMs=()=>FLY.gs!=null&&FLY.gs>=15?3000:12000;
+/* stays on the screen for as long as the signal is lost: the aircraft symbol and the numbers are frozen at the last fix */
+function gpsBan(){ const on=FLY.gps&&!!FLY.gpsLost, b=$('#gpsBan'); document.body.classList.toggle('gps-lost',on); if(!b) return; b.hidden=!on;
+  if(on) b.innerHTML=`${t('GPS LOST')} · ${Math.round((Date.now()-FLY.lastFix)/1000)} ${CFG.lang==='ru'?'с':'s'}<small>${t('Position and speed are old')}</small>`; }
 function gpsBadge(){ if(FLY.sim) return '<b class="st-warn">SIM</b>'; if(!FLY.gps) return 'GPS —';
   if(FLY.gpsLost) return `<b class="st-danger">${t('GPS LOST')}</b>`; if(!FLY.pos||!FLY.lastFix) return `<b class="st-warn">GPS …</b>`;
   const a=FLY.pos.sacc||FLY.pos.acc; return `<b class="${a<=20?'st-ok':a<=60?'st-warn':'st-danger'}">GPS ±${Math.round(altOutM(a))}${ul(CFG.alt==='ft'?'ft':'m')}</b>`; }
@@ -1869,11 +1880,12 @@ function startGPS(){
   navigator.geolocation.getCurrentPosition(p=>{ if(FLY.gps&&!FLY.lastFix) onGpsFix(p); },()=>{},{enableHighAccuracy:false,maximumAge:120000,timeout:8000});
   gpsWatch();
   clearInterval(FLY.dogT); FLY.dogT=setInterval(()=>{ if(!FLY.gps) return; const age=Date.now()-(FLY.lastFix||FLY.watchT);
-    const lost=!!FLY.lastFix&&age>12000; if(lost!==!!FLY.gpsLost){ FLY.gpsLost=lost; renderStatus(); if(lost) toast(t('GPS signal lost — searching…'),true); }
-    if(age>20000&&Date.now()-FLY.watchT>20000) gpsWatch(); },4000);
+    const lost=!!FLY.lastFix&&age>gpsLostMs(); if(lost!==!!FLY.gpsLost){ FLY.gpsLost=lost; renderStatus(); if(lost) toast(t('GPS signal lost — searching…'),true); }
+    gpsBan();
+    if(age>20000&&Date.now()-FLY.watchT>20000) gpsWatch(); },500);
   wake(true); toast(t('GPS on — waiting for fix')); renderPanel(); renderStatus(); showHud();
 }
-function stopGPS(){ if(FLY.watch!=null) navigator.geolocation.clearWatch(FLY.watch); clearInterval(FLY.dogT); FLY.watch=null; FLY.gps=false; FLY.gpsLost=false; wake(false); renderPanel(); renderStatus(); }
+function stopGPS(){ if(FLY.watch!=null) navigator.geolocation.clearWatch(FLY.watch); clearInterval(FLY.dogT); FLY.watch=null; FLY.gps=false; FLY.gpsLost=false; gpsBan(); wake(false); renderPanel(); renderStatus(); }
 function startSim(){
   const r=Rt(FLY.routeId), pts=routePts(r); if(pts.length<2){toast(t('Activate a route with at least two waypoints.'));return;}
   if(FLY.gps) stopGPS(); FLY.sim=true; FLY.leg=1; FLY.direct=null; FLY.simState={leg:1,along:0}; FLY.hist=[];
@@ -1930,7 +1942,7 @@ function navUpdate(){
       if(nxt){ const ta=turnAngle(from,tgt,nxt), lp=legParams(r,FLY.leg-1), ln=legParams(r,FLY.leg);
         if(Math.abs(ta.ur)>=1) nav.turn={ur:ta.ur,mc:n360(ta.outC-curVar()),bank:lp.bank,tas:ln.tas,alt:ln.alt,tTo:gs>5?inv.dist/gs:null}; }
       { const lp=legParams(r||{},FLY.leg-1); nav.plan_tas=lp.tas; nav.plan_alt=lp.alt; }
-      const arrived=FLY.obs==null&&(inv.dist<(CFG.arrM||1500)||x.along>x.legLen);
+      const arrived=FLY.obs==null&&(inv.dist<(CFG.arrM||300)||x.along>x.legLen);
       if(arrived){ if(FLY.direct){ const i=pts.findIndex(q=>q.id===tgt.id); FLY.direct=null; if(i>=0&&i<pts.length-1){FLY.leg=i+1; toast(t('Passed {a} — next {b}',{a:tgt.name,b:pts[FLY.leg].name}));} }
         else if(FLY.leg<pts.length-1){ FLY.leg++; toast(nav.turn?t('Turn {d} to {m} — next {b}',{d:nav.turn.ur>0?ab('RIGHT'):ab('LEFT'),m:abN('MC')+' '+fmtBrg(nav.turn.mc)+', '+t('bank {b}°',{b:nav.turn.bank}),b:pts[FLY.leg].name}):t('Passed {a} — next {b}',{a:tgt.name,b:pts[FLY.leg].name})); if(navigator.vibrate)navigator.vibrate(120); nav.turn=null; if(VIEW.tab==='fly')renderPanel(); } } }
     const ti=pts.findIndex(q=>q.id===tgt.id);
@@ -1948,7 +1960,7 @@ function navUpdate(){
   if(VIEW.tab==='fly') updFlyLive();
 }
 function zoneStatus(p){
-  const res={inside:[],near:[]}, alertM=CFG.alertM||4000;
+  const res={inside:[],near:[]}, alertM=CFG.alertM||15000;
   allZones().filter(z=>BAD.has(z.type)||isVis(z)).forEach(z=>{ let ins,edge;
     if(z.kind==='circle'){ const d=inverse(z.lat,z.lon,p.lat,p.lon).dist; ins=d<=z.r; edge=Math.abs(z.r-d); }
     else { if(!z.coords||z.coords.length<3) return; ins=inPoly(p,z.coords); edge=Infinity; for(let i=0;i<z.coords.length;i++) edge=Math.min(edge,segDist(p,z.coords[i],z.coords[(i+1)%z.coords.length])); }
@@ -3288,7 +3300,7 @@ function updHud(){
   const ins=z?z.inside.filter(x=>x.z.type!=='C').concat(z.inside.filter(x=>x.z.type==='C')):[];
   if(ins.length){ const {z:zz,edge}=ins[0]; let cls=BAD.has(zz.type)?'st-danger':'st-ok', alt='';
     if(p.alt!=null&&zz.lower!=null&&zz.upper!=null&&!BAD.has(zz.type)){ if(p.alt<zz.lower){cls='st-warn';alt=' · '+t('BELOW ZONE');} else if(p.alt>zz.upper){cls='st-warn';alt=' · '+t('ABOVE ZONE');} }
-    if(cls==='st-ok'&&edge<(CFG.alertM||4000)*.5) cls='st-warn';
+    if(cls==='st-ok'&&edge<(CFG.alertInM||2000)) cls='st-warn';
     el.className=cls; el.textContent=`▣ ${zz.name} · ${bandTxt(zz)}${alt} · ${t('edge {d}',{d:fmtDist(edge)})}`; }
   else if(z&&z.near.length){ const {z:zz,edge}=z.near.sort((a,b)=>(BAD.has(b.z.type)?1:0)-(BAD.has(a.z.type)?1:0)||a.edge-b.edge)[0]; el.className=BAD.has(zz.type)?'st-danger':'st-warn'; el.textContent='△ '+t('{d} to {z} ({t})',{d:fmtDist(edge),z:zz.name,t:ZTN(zz.type)}); }
   else { el.className='st-muted'; el.textContent=allZones().length?t('Outside all zones'):''; }
@@ -3494,7 +3506,7 @@ Object.assign(RU,{
 });
 Object.assign(RU,{'In':'Увел.','Out':'Умен.','Direct':'Прямо'});
 Object.assign(RU,{'Topographic':'Топографические','Satellite':'Спутник','Street':'Улицы','Night':'Ночные','Own server':'Свой сервер','Overlays':'Наложения','Relief shading':'Отмывка рельефа','Place names & borders':'Названия и границы','Roads':'Дороги',
-'Backup: {b}':'Резерв: {b}','{a} is not responding — tiles from {b}':'{a} не отвечает — тайлы из {b}','Navy tint':'Синий тон','GPS signal lost — searching…':'Сигнал GPS потерян — поиск…','GPS LOST':'НЕТ GPS'});
+'Backup: {b}':'Резерв: {b}','{a} is not responding — tiles from {b}':'{a} не отвечает — тайлы из {b}','Navy tint':'Синий тон','GPS signal lost — searching…':'Сигнал GPS потерян — поиск…','GPS LOST':'НЕТ GPS','Position and speed are old':'Место и скорость устарели'});
 
 Object.assign(RU,{'Measure':'Измерение','Map layers':'Слои карты'});
 
@@ -3904,9 +3916,11 @@ setInterval(()=>{ try{ tawsTick(); }catch(e){} },2000);
 
 /* ---------- synthetic view: artificial horizon over terrain, speed / altitude tapes, profile ahead ---------- */
 const SV={on:false,raf:null,trkPrev:null,tPrev:0,rate:0};
-function svOpen(){ let el=$('#synth'); if(!el){ el=document.createElement('div'); el.id='synth'; el.innerHTML=`<canvas id="svC"></canvas><canvas id="svP"></canvas><div class="sv-top"><b>${t('Synthetic view')}</b><span id="svMsg"></span><button class="btn sm" data-act="svClose">✕</button></div>`; document.body.appendChild(el); }
+/* the horizon here is worked out from the GPS track (bank limited to 60 deg), so it is wrong in aerobatics: not available for fighters and the L-39 */
+const svBlocked=()=>{ const k=acSym(); return k==='l39'||k.startsWith('f_'); };
+function svOpen(){ if(svBlocked()){ toast(t('Synthetic view is off for fighters and the L-39: its horizon is not a real attitude indicator.'),true); return; } let el=$('#synth'); if(!el){ el=document.createElement('div'); el.id='synth'; el.innerHTML=`<canvas id="svC"></canvas><canvas id="svP"></canvas><div class="sv-top"><b>${t('Synthetic view')}</b><span id="svMsg"></span><button class="btn sm" data-act="svClose">✕</button></div>`; document.body.appendChild(el); }
   el.hidden=false; SV.on=true; svLoop(); }
-function svLoop(){ if(!SV.on) return; try{ svDraw(); }catch(e){} SV.raf=setTimeout(svLoop,500); }
+function svLoop(){ if(!SV.on) return; if(svBlocked()){ ACT.svClose(); return; } try{ svDraw(); }catch(e){} SV.raf=setTimeout(svLoop,500); }
 function svFan(p,trk){ const out=[]; for(let b=-40;b<=40;b+=5) for(const d of [400,800,1300,2000,3000,4200,5600,7500,10000,13000,17000,22000]) { const q=direct(p.lat,p.lon,n360(trk+b),d); out.push({b,d,lat:q.lat,lon:q.lon}); } return out; }
 function svDraw(){ const c=$('#svC'), cp=$('#svP'); if(!c) return; const dpr=window.devicePixelRatio||1, W=c.clientWidth, H=c.clientHeight; c.width=W*dpr; c.height=H*dpr; const g=c.getContext('2d'); g.scale(dpr,dpr);
   const p=FLY.pos, msg=$('#svMsg'); if(!p||p.alt==null){ g.fillStyle='#0b1f3f'; g.fillRect(0,0,W,H); g.fillStyle='#fff'; g.font='600 16px '+getComputedStyle(document.body).fontFamily; g.textAlign='center'; g.fillText(t('Start GPS or the simulator in the Flight tab'),W/2,H/2); if(msg) msg.textContent=''; svProfile(cp,null); return; }
@@ -4160,7 +4174,7 @@ Object.assign(ACT,{
 /* home tiles for the new screens */
 Object.assign(IC,{wx:'<path d="M7 18h10a4 4 0 0 0 0-8 6 6 0 0 0-11.6 1.6A3.3 3.3 0 0 0 7 18z"/><path d="M9 21l1-2M13 21l1-2"/>',sv:'<path d="M3 13h18"/><path d="M3 13l5-4 4 3 4-5 5 6"/><circle cx="12" cy="13" r="2.2"/><path d="M6 13h3M15 13h3"/>',brief:'<rect x="5" y="4" width="14" height="17" rx="1.5"/><path d="M9 4V3h6v1M8 9h8M8 13h8M8 17h5"/>'});
 Object.assign(TAB_T,{wx:'Weather',brief:'Briefing'});
-Object.assign(RU,{'Synthetic view':'Синтетическое изображение','Start GPS or the simulator in the Flight tab':'Включите GPS или имитатор на вкладке «Полёт»','loading terrain…':'загрузка рельефа…','PULL UP — TERRAIN':'ВВЕРХ — ЗЕМЛЯ','CAUTION TERRAIN':'ВНИМАНИЕ, ЗЕМЛЯ','in':'через','Terrain profile ahead (±1 km corridor)':'Профиль рельефа впереди (коридор ±1 км)','AGL':'Hист',
+Object.assign(RU,{'Synthetic view is off for fighters and the L-39: its horizon is not a real attitude indicator.':'Синтетическое изображение выключено для истребителей и Л-39: его горизонт — не настоящий авиагоризонт.','Synthetic view':'Синтетическое изображение','Start GPS or the simulator in the Flight tab':'Включите GPS или имитатор на вкладке «Полёт»','loading terrain…':'загрузка рельефа…','PULL UP — TERRAIN':'ВВЕРХ — ЗЕМЛЯ','CAUTION TERRAIN':'ВНИМАНИЕ, ЗЕМЛЯ','in':'через','Terrain profile ahead (±1 km corridor)':'Профиль рельефа впереди (коридор ±1 км)','AGL':'Hист',
  'Weather':'Погода','Stations METAR/TAF':'Станции METAR/TAF','Rain radar':'Радар осадков','Satellite (IR)':'Спутник (ИК)','Clouds (model)':'Облачность (модель)','Wind (model)':'Ветер (модель)','Surface':'У земли','Refresh':'Обновить','Forecast for map centre':'Прогноз для центра карты',
  'No reporting stations in this area.':'В этом районе нет станций.','Tap Refresh to load reports (internet needed).':'Нажмите «Обновить», чтобы загрузить сводки (нужен интернет).','Wind':'Ветер','Visibility':'Видимость','Vis':'Вид.','Clouds':'Облачность','Forecast':'Прогноз','Time':'Время','Loading weather…':'Загрузка погоды…','Loading…':'Загрузка…',
  'Reports: aviationweather.gov (NOAA). Model data: Open-Meteo. Military aerodromes usually do not publish METAR — use the duty forecaster for official weather.':'Сводки: aviationweather.gov (NOAA). Модельные данные: Open-Meteo. Военные аэродромы обычно не публикуют METAR — официальную погоду получайте у дежурного синоптика.',
