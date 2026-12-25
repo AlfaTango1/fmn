@@ -1,0 +1,3 @@
+/* ---------- signs of the two added screens: ИШР = profile over a table, 3D = aircraft over mountains ---------- */
+IC.ishr='<path fill="currentColor" stroke="none" fill-opacity=".28" d="M2.6 12.4 7 4.6h9.6l4.8 7.8z"/><path d="M2.6 12.4 7 4.6h9.6l4.8 7.8" stroke-width="2.2"/><path d="M2.6 12.4h18.8M2.6 16.8h18.8M2.6 21.2h18.8M2.6 12.4v8.8M8.9 12.4v8.8M15.2 12.4v8.8M21.4 12.4v8.8" stroke-width="1.5"/>';
+IC.fly3='<path fill="currentColor" stroke="none" fill-opacity=".45" d="M1.4 22 7.6 13l3.6 4.4 3.6-5.6L22.6 22z"/><path fill="currentColor" stroke="none" d="M12 1.6c1 0 1.7.8 1.8 1.9l8.6 2.2v1.2l-8.8-.1c-.3.8-.9 1.3-1.6 1.3s-1.3-.5-1.6-1.3l-8.8.1V5.7l8.6-2.2c.1-1.1.8-1.9 1.8-1.9z"/>';
