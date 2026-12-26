@@ -42,12 +42,15 @@ async function demCorridor(a,b,half,z=11){
 
 /* ---------- aircraft library ---------- */
 const AC_KEY='fmn.aircraft.v1';
-/* Ориентировочные числа только для примера: лётчик обязан вписать данные из РЛЭ своего самолёта */
-const AC_SAMPLE=()=>({id:'ac-l39',name:'Л-39 (пример)',ok:false,fuelMax:980,unus:15,gStart:10,gTest:15,gTaxi:20,appQ:50,appT:6,
-  climb:[[1000,1,7,20],[2000,2,14,37],[3000,3.1,22,54],[4000,4.3,31,71],[5000,5.7,42,88],[6000,7.3,55,106],[7000,9.2,71,125],[8000,11.6,91,147]],
-  desc:[[1000,2,12,8],[2000,4,25,15],[3000,6,38,22],[4000,8,52,29],[5000,10,66,36],[6000,12,81,43],[7000,14,96,50],[8000,16,112,57]],
-  cruise:[[500,450,1.3,585],[1000,450,1.22,549],[2000,470,1.12,526],[3000,490,1.03,505],[4000,510,.95,485],[5000,530,.87,461],[6000,550,.8,440],[7000,570,.74,422],[8000,590,.69,407]]});
-let ACS=lsGet(AC_KEY); if(!Array.isArray(ACS)||!ACS.length) ACS=[AC_SAMPLE()];
+/* Л-39: таблицы 4 (горизонтальный полёт), 6 (взлёт и набор на номинальном режиме), 7 (снижение на малом газе до 500 м) и п. 445–446 РЛЭ.
+   rle = built-in flight manual data. In table 4 the hourly flow at 10000 m is misprinted in the source ("S4.3"); 0,535 kg/km at 640 km/h gives 342. */
+const AC_L39=()=>({id:'ac-l39',name:'Л-39',ok:true,rle:1,fuelMax:975,unus:0,gStart:70,gTest:0,gTaxi:0,appQ:50,appT:7,
+  climb:[[500,1,0,20],[2000,3,10,45],[4000,5,30,75],[6000,8,55,105],[8000,12,90,145],[10000,20,155,200]],
+  desc:[[500,0,0,0],[1000,1,5,3],[2000,2,15,5],[3000,3,25,10],[4000,4,35,15],[5000,5,45,20],[6000,6,60,25],[7000,8,70,30],[8000,9,85,35],[9000,10,95,45],[10000,12,115,50]],
+  cruise:[[500,445,1.08,480,null,420],[1000,445,1.03,455,null,410],[2000,455,.925,420,null,400],[3000,465,.85,395,null,390],[4000,490,.795,390,null,390],[5000,510,.75,385,null,390],[6000,540,.705,380,null,390],[7000,555,.67,370,null,380],[8000,585,.625,365,null,380],[9000,605,.58,350,null,370],[10000,640,.535,342,null,370]]});
+let ACS=lsGet(AC_KEY); if(!Array.isArray(ACS)) ACS=[];
+/* the old example gives way to the flight manual data; an aircraft the user has edited stays under its own name */
+{ const k=ACS.findIndex(a=>a.id==='ac-l39'), o=ACS[k]; if(!o||!o.rle){ if(o){ ACS.splice(k,1); const sample=/пример/.test(o.name)&&JSON.stringify(o.climb)==='[[1000,1,7,20],[2000,2,14,37],[3000,3.1,22,54],[4000,4.3,31,71],[5000,5.7,42,88],[6000,7.3,55,106],[7000,9.2,71,125],[8000,11.6,91,147]]'; if(!sample) ACS.push(Object.assign(o,{id:'ac-l39-own',name:o.name+' '+TR('(свои данные)','(own data)')})); } ACS.unshift(AC_L39()); lsSet(AC_KEY,ACS); } }
 const saveAcs=()=>lsSet(AC_KEY,ACS), acOf=I=>ACS.find(a=>a.id===I.ac)||ACS[0];
 /* the route keeps a copy of the aircraft it was calculated with, so a mission package opens the same on another device */
 const srt=t=>(t||[]).filter(q=>q[0]!=null&&isFinite(q[0])).slice().sort((a,b)=>a[0]-b[0]);
@@ -58,7 +61,7 @@ function cruiseAt(ac,h){ let v=tabAt(ac.cruise,h,1), q=tabAt(ac.cruise,h,2), Q=t
 
 /* ---------- inputs kept with the route ---------- */
 const ISH_DEF={ac:null,fuel:null,mode:'q',hIst:600,corr:25,hObs:0,t0:15,pmin:760,lvl:'m',anzT:'pct',anz:10,o:[],terr:null,board:'',crew:''};
-function ishOf(r){ if(!r.ish) r.ish={}; for(const k in ISH_DEF) if(r.ish[k]===undefined) r.ish[k]=Array.isArray(ISH_DEF[k])?[]:ISH_DEF[k]; if(!r.ish.ac||!ACS.some(a=>a.id===r.ish.ac)) r.ish.ac=ACS[0].id; if(r.ish.fuel==null&&r.fuel0!=null) r.ish.fuel=Math.round(r.fuel0); return r.ish; }
+function ishOf(r){ if(!r.ish) r.ish={}; for(const k in ISH_DEF) if(r.ish[k]===undefined) r.ish[k]=Array.isArray(ISH_DEF[k])?[]:ISH_DEF[k]; if(!r.ish.ac||!ACS.some(a=>a.id===r.ish.ac)) r.ish.ac=ACS[0].id; if(r.ish.fuel==null&&r.fuel0!=null) r.ish.fuel=Math.round(r.fuel0); const I=r.ish; if(acOf(I).rle&&!I.rle){ I.rle=1; if(I.anzT==='pct'&&+I.anz===10){ I.anzT='kg'; I.anz=150; } if(I.fuel==null||I.fuel===1200) I.fuel=r.fuel0=825; } if(!I.vm) I.vm=acOf(I).rle?'tab':'rt'; return I; }
 const ishKey=(r,I)=>'2|'+I.corr+'|'+routePts(r).map(p=>p.lat.toFixed(4)+','+p.lon.toFixed(4)).join(';');
 const ISHUI={rid:null,busy:false,open:null,ed:null};
 
@@ -88,11 +91,12 @@ async function ishTerrain(r,force){
 function ishCalc(r){
   const I=ishOf(r), ac=acOf(I), L=routeLegs(r), pts=routePts(r), n=L.length, W=[], out={I,ac,legs:[],warn:W}; if(!n) return out;
   const T=I.terr&&I.terr.key===ishKey(r,I)?I.terr.legs:[], elA=pts[0].elev||0, elB=pts[n].elev||0;
-  const C=(h,c)=>cumAt(ac.climb,h,c), D=(h,c)=>cumAt(ac.desc,h,c);
+  /* the take-off itself is inside the climb table of the L-39, so from the aerodrome the figure is taken whole */
+  const C=(h,c)=>ac.rle&&h<=elA+1?0:cumAt(ac.climb,h,c), D=(h,c)=>cumAt(ac.desc,h,c);
   /* 1. safe height and level, 2. height and speed of every leg */
   const legs=L.map((l,i)=>{ const o=I.o[i]||{}, t=T[i]||null, rel=t&&t.max!=null?t.max:null, obs=o.obs!=null?o.obs:I.hObs||0;
     let hb=null,dT=0,dP=0; if(rel!=null){ const base=I.hIst+rel+obs; dT=Math.min(0,(I.t0-15)*base/300); dP=Math.max(0,(760-I.pmin)*11); hb=base-dT+dP; }
-    const lv=safeLvl(hb,I.lvl,l.mc), H=l.alt!=null?l.alt:lv!=null?lv:ac.cruise[0]?ac.cruise[0][0]:0, cr=cruiseAt(ac,H), tas=l.tas||(cr.v?cr.v/3.6:null);
+    const lv=safeLvl(hb,I.lvl,l.mc), H=l.alt!=null?l.alt:lv!=null?lv:ac.cruise[0]?ac.cruise[0][0]:0, cr=cruiseAt(ac,H), tas=I.vm==='tab'&&cr.v&&!((r.lo||[])[i]||{}).tas?cr.v/3.6:l.tas||(cr.v?cr.v/3.6:null);
     const w=tas?windTri(l.tc,tas,l.wd,l.ws):{wca:0,th:null,gs:null};
     return {i,a:l.a,b:l.b,mc:l.mc,S:l.dist,rel,obs,peak:t,dT,dP,hb,lv,H,auto:l.alt==null,tas,wd:l.wd,ws:l.ws,wca:w.wca,mh:w.th!=null?n360(w.th-routeVar(r)):null,gs:w.gs,cr,q:o.q!=null?o.q:cr.q,Qh:o.Qh!=null?o.Qh:cr.Q}; });
   /* 3. vertical profile. Table distances are for still air; over the ground they change as W/V */
@@ -125,7 +129,7 @@ function ishCalc(r){
     out.ret=lim; out.retAll=lim!=null&&lim>=cumS-10; }
   /* 6. warnings */
   const nm=g=>g.a.name+' – '+g.b.name, e=(c,x)=>W.push([c,x]);
-  if(!ac.ok) e('warn',TR(`Характеристики «${ac.name}» — ориентировочный пример. Впишите данные из РЛЭ своего самолёта и отметьте «Сверено с РЛЭ».`,`"${ac.name}" data is only an example. Enter the figures from your flight manual and tick "Checked".`));
+  if(!ac.ok) e('warn',TR(`Характеристики «${ac.name}» не сверены. Впишите данные из РЛЭ своего самолёта и отметьте «Сверено с РЛЭ».`,`"${ac.name}" data is not checked. Enter the figures from your flight manual and tick "Checked".`));
   legs.forEach(g=>{
     if(g.hb!=null&&g.top<g.hb-.5&&!g.short&&g.H<g.hb-.5) e('danger',TR(`${nm(g)}: высота ${fi(g.H)} м ниже безопасной ${fi(g.hb)} м на ${fi(g.hb-g.H)} м.`,`${nm(g)}: ${fi(g.H)} m is below the safe height ${fi(g.hb)} m.`));
     if(g.rel==null) e('warn',TR(`${nm(g)}: нет данных рельефа — безопасная высота не рассчитана.`,`${nm(g)}: no terrain data, safe height not calculated.`)); else if(g.peak.cover<=.98) e('danger',TR(`${nm(g)}: рельеф загружен не полностью (${Math.round(g.peak.cover*100)} %) — безопасной высоте доверять нельзя.`,`${nm(g)}: terrain is incomplete.`));
@@ -151,8 +155,11 @@ function vIshr(){
   <div class="form"><label class="f"><span>${TR('Маршрут','Route')}</span>${sel('ishRt','',r.id,MS.routes.map(q=>[q.id,q.name]))}</label></div>
   <div class="actions" style="margin-top:8px"><button class="btn" data-act="ishRoute">${TR('Править маршрут','Edit route')}</button><button class="btn primary" data-act="fly3" data-id="${r.id}">${svgI('fly3')} ${TR('Полёт 3D','3D flight')}</button></div>
   <h3>${TR('1. Самолёт','1. Aircraft')}</h3>
-  <div class="grid2" style="align-items:end"><label class="f"><span>${TR('Тип','Type')}</span>${sel('ish','ac',ac.id,ACS.map(a=>[a.id,a.name]))}</label><button class="btn" data-act="acEdit">${TR('Характеристики…','Performance…')}</button></div>
+  <div class="grid2" style="align-items:end"><label class="f"><span>${TR('Тип','Type')}</span>${sel('ish','ac',ac.id,ACS.map(a=>[a.id,a.name]))}</label><button class="btn" data-act="acEdit">${ac.rle?TR('Таблицы РЛЭ','Manual tables'):TR('Характеристики…','Performance…')}</button></div>
+  <div class="actions" style="margin-top:8px"><button class="btn" data-act="acNew">+ ${TR('Другой самолёт (вписать вручную)','Another aircraft (enter by hand)')}</button></div>
+  ${ac.rle?`<p class="note">${TR('Л-39: набор — таблица 6, горизонтальный полёт — таблица 4, снижение — таблица 7. Земля 70 кг, круг и посадка 50 кг за 7 мин, гарантийный запас 150 кг. Полная заправка 825 кг, с концевыми баками 975 кг.','L-39: climb from table 6, cruise from table 4, descent from table 7.')}</p>`:''}
   <div class="grid2" style="margin-top:10px">${inp('ish','fuel',I.fuel,TR('Заправка, кг','Fuel on board, kg'),`placeholder="${ac.fuelMax||''}"`)}<label class="f"><span>${TR('Расход в ГП','Cruise fuel by')}</span>${sel('ish','mode',I.mode,[['q',TR('по километровому, q','per km')],['h',TR('по часовому, Q','per hour')]])}</label></div>
+  <div class="grid2" style="margin-top:10px"><label class="f"><span>${TR('Скорость в ГП','Cruise speed')}</span>${sel('ish','vm',I.vm,[['tab',TR('по таблице самолёта','from the aircraft table')],['rt',TR('из маршрута','from the route')]])}</label></div>
   <h3>${TR('2. Условия и безопасная высота','2. Conditions & safe height')}</h3>
   <div class="grid3">${inp('ish','hIst',I.hIst,TR('Hист.без, м','Clearance, m'))}${inp('ish','corr',I.corr,TR('Полоса ±, км','Strip ±, km'))}${inp('ish','hObs',I.hObs,TR('Hискусств., м','Obstacles, m'))}
   ${inp('ish','t0',I.t0,TR('t у земли, °C','Ground t, °C'))}${inp('ish','pmin',I.pmin,TR('Pмин, мм рт. ст.','Min P, mm Hg'))}<label class="f"><span>${TR('Эшелоны','Levels')}</span>${sel('ish','lvl',I.lvl,[['m',TR('метры, 600','metric')],['ft','FL'],['300',TR('через 300 м','300 m')],['100',TR('через 100 м','100 m')]])}</label></div>
@@ -187,14 +194,14 @@ function vAircraft(){ const a=ACS.find(x=>x.id===ISHUI.ed)||ACS[0]; ISHUI.ed=a.i
   return `<button class="back" data-act="ishBack">‹ ИШР</button><div class="ph"><h2>${TR('Характеристики самолёта','Aircraft performance')}</h2></div>
   <div class="form"><label class="f"><span>${TR('Название','Name')}</span><input data-on="acF" data-k="name" value="${esc(a.name)}"></label>
   <label class="toggle"><input type="checkbox" data-on="acOk" ${a.ok?'checked':''}> ${TR('Сверено с РЛЭ','Checked against the flight manual')}</label>
-  ${a.ok?'':`<p class="note st-warn">${TR('Числа ориентировочные. Впишите данные из РЛЭ своего самолёта.','Example figures. Enter the data from your flight manual.')}</p>`}
+  ${a.rle?`<div class="actions"><button class="btn" data-act="acRle">${TR('Вернуть числа РЛЭ','Restore manual figures')}</button></div>`:''}${a.ok?'':`<p class="note st-warn">${TR('Числа ориентировочные. Впишите данные из РЛЭ своего самолёта.','Example figures. Enter the data from your flight manual.')}</p>`}
   <div class="grid2">${inp('acF','fuelMax',a.fuelMax,TR('Полная заправка, кг','Full tanks, kg'))}${inp('acF','unus',a.unus,TR('Невырабатываемый, кг','Unusable, kg'))}</div>
   <div class="grid2">${inp('acF','m0',a.m0,TR('Масса без топлива, кг','Mass without fuel, kg'),`placeholder="${TR('можно не указывать','optional')}"`)}</div>
   <div class="grid3">${inp('acF','gStart',a.gStart,TR('Запуск, прогрев, кг','Start, kg'))}${inp('acF','gTest',a.gTest,TR('Опробование, кг','Run-up, kg'))}${inp('acF','gTaxi',a.gTaxi,TR('Руление, кг','Taxi, kg'))}</div>
   <div class="grid2">${inp('acF','appQ',a.appQ,TR('Заход и посадка, кг','Approach, kg'))}${inp('acF','appT',a.appT,TR('Заход и посадка, мин','Approach, min'))}</div></div>
-  ${tb('climb',TR('Набор с земли до высоты H','Climb from ground to H'),cum)}${tb('cruise',TR('Горизонтальный полёт','Cruise'),[H,TR('V ист., км/ч','TAS, km/h'),TR('q, кг/км','q, kg/km'),TR('Qч, кг/ч','Q, kg/h'),'n, %'])}${tb('desc',TR('Снижение с высоты H до земли','Descent from H to ground'),cum)}
+  ${tb('climb',TR('Набор с земли до высоты H','Climb from ground to H'),cum)}${tb('cruise',TR('Горизонтальный полёт','Cruise'),[H,TR('V ист., км/ч','TAS, km/h'),TR('q, кг/км','q, kg/km'),TR('Qч, кг/ч','Q, kg/h'),'n, %',TR('V пр., км/ч','IAS, km/h')])}${tb('desc',TR('Снижение с высоты H до земли','Descent from H to ground'),cum)}
   <p class="note">${TR('Между строками программа считает сама. В горизонтальном полёте достаточно одного расхода — часового или километрового.','Values between rows are interpolated.')}</p>
-  <div class="actions" style="margin-top:14px"><button class="btn primary" data-act="ishBack">${TR('Готово','Done')}</button><button class="btn" data-act="acCopy">${TR('Создать копию','Duplicate')}</button><button class="btn" data-act="acNew">${TR('Новый самолёт','New aircraft')}</button>${ACS.length>1?`<button class="btn danger" data-act="acDel">${TR('Удалить','Delete')}</button>`:''}</div>`; }
+  <div class="actions" style="margin-top:14px"><button class="btn primary" data-act="ishBack">${TR('Готово','Done')}</button><button class="btn" data-act="acCopy">${TR('Создать копию','Duplicate')}</button><button class="btn" data-act="acNew">${TR('Новый самолёт','New aircraft')}</button>${ACS.length>1&&!a.rle?`<button class="btn danger" data-act="acDel">${TR('Удалить','Delete')}</button>`:''}</div>`; }
 
 function ishRefresh(){ const el=$('#ishOut'), r=Rt(ISHUI.rid); if(!el||!r) return; const s=el.querySelector('.ishs'), x=s?s.scrollLeft:0; el.innerHTML=ishOutHtml(r); const q=el.querySelector('.ishs'); if(q) q.scrollLeft=x; ishTerrain(r); }
 //SHEET//
@@ -211,14 +218,15 @@ Object.assign(ACT,{
   ishPrint:()=>ishShow(curIsh()),
   acEdit:()=>{ ISHUI.ed=acOf(ishOf(curIsh())).id; openView('ishr','ac'); $('#panel').scrollTop=0; },
   acRow:d=>{ const a=edAc(), t=a[d.t], l=t[t.length-1]; t.push([l?l[0]+1000:1000,null,null,null]); saveAcs(); renderPanel(); }, acRowDel:d=>{ edAc()[d.t].splice(+d.i,1); saveAcs(); renderPanel(); },
-  acCopy:()=>{ const a=JSON.parse(JSON.stringify(edAc())); a.id='ac'+Date.now(); a.name+=' 2'; ACS.push(a); ISHUI.ed=a.id; const r=curIsh(); if(r) ishOf(r).ac=a.id; saveAcs(); save(); renderPanel(); },
-  acNew:()=>{ const a={id:'ac'+Date.now(),name:TR('Новый самолёт','New aircraft'),ok:false,climb:[[1000,null,null,null]],desc:[[1000,null,null,null]],cruise:[[1000,null,null,null]]}; ACS.push(a); ISHUI.ed=a.id; const r=curIsh(); if(r) ishOf(r).ac=a.id; saveAcs(); save(); renderPanel(); $('#panel').scrollTop=0; },
+  acCopy:()=>{ const a=JSON.parse(JSON.stringify(edAc())); a.id='ac'+Date.now(); a.name+=' 2'; delete a.rle; ACS.push(a); ISHUI.ed=a.id; const r=curIsh(); if(r) ishOf(r).ac=a.id; saveAcs(); save(); renderPanel(); },
+  acNew:()=>{ const a={id:'ac'+Date.now(),name:TR('Новый самолёт','New aircraft'),ok:false,climb:[[1000,null,null,null]],desc:[[1000,null,null,null]],cruise:[[1000,null,null,null]]}; ACS.push(a); ISHUI.ed=a.id; const r=curIsh(); if(r){ const I=ishOf(r); I.ac=a.id; I.vm=null; } saveAcs(); save(); openView('ishr','ac'); $('#panel').scrollTop=0; },
+  acRle:(d,b)=>arm(b,'acrle',()=>{ ACS=ACS.map(a=>a.id==='ac-l39'?AC_L39():a); saveAcs(); renderPanel(); }),
   acDel:(d,b)=>arm(b,'ac'+ISHUI.ed,()=>{ ACS=ACS.filter(x=>x.id!==ISHUI.ed); saveAcs(); openView('ishr'); })
 });
 const later=()=>{ save(); clearTimeout(ISHUI.t); ISHUI.t=setTimeout(ishRefresh,250); };
 Object.assign(ON,{
   ishRt:el=>{ ISHUI.rid=el.value; ISHUI.open=null; renderPanel(); },
-  ish:el=>{ const I=ishOf(curIsh()), k=el.dataset.k; if(k==='ac'){ I.ac=el.value; saveAcs(); save(); renderPanel(); return; } if(['mode','lvl','anzT'].includes(k)) I[k]=el.value; else{ const v=num(el.value); I[k]=v==null&&k!=='fuel'?ISH_DEF[k]:k==='corr'?clamp(v,1,50):v; if(k==='fuel'&&v!=null) curIsh().fuel0=v; } later(); },
+  ish:el=>{ const I=ishOf(curIsh()), k=el.dataset.k; if(k==='ac'){ I.ac=el.value; I.vm=null; saveAcs(); save(); renderPanel(); return; } if(['mode','lvl','anzT','vm'].includes(k)) I[k]=el.value; else{ const v=num(el.value); I[k]=v==null&&k!=='fuel'?ISH_DEF[k]:k==='corr'?clamp(v,1,50):v; if(k==='fuel'&&v!=null) curIsh().fuel0=v; } later(); },
   ishLo:el=>{ const r=curIsh(), i=+el.dataset.i, k=el.dataset.k, v=num(el.value); if(['obs','q','Qh'].includes(k)){ const I=ishOf(r); I.o[i]=Object.assign({},I.o[i],{[k]:v}); } else { r.lo=r.lo||[]; r.lo[i]=Object.assign({},r.lo[i],{[k]:v==null?null:k==='tas'||k==='ws'?v/3.6:k==='wd'?n360(v):v}); } save(); renderMap(); ishRefresh(); },
   acF:el=>{ const a=edAc(), k=el.dataset.k; a[k]=k==='name'?el.value:num(el.value); saveAcs(); }, acOk:el=>{ edAc().ok=el.checked; saveAcs(); renderPanel(); },
   acT:el=>{ const a=edAc(), t=a[el.dataset.t], q=t&&t[+el.dataset.i]; if(q){ q[+el.dataset.j]=num(el.value); saveAcs(); } }
