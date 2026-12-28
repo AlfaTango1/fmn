@@ -60,7 +60,7 @@ function cumAt(t,h,c){ const a=srt(t); if(!a.length) return 0; const z=a[0][0]>0
 function cruiseAt(ac,h){ let v=tabAt(ac.cruise,h,1), q=tabAt(ac.cruise,h,2), Q=tabAt(ac.cruise,h,3); if(q==null&&Q!=null&&v) q=Q/v; if(Q==null&&q!=null&&v) Q=q*v; return {v,q,Q}; }
 
 /* ---------- inputs kept with the route ---------- */
-const ISH_DEF={ac:null,fuel:null,mode:'q',hIst:600,corr:25,hObs:0,t0:15,pmin:760,lvl:'m',anzT:'pct',anz:10,o:[],terr:null,board:'',crew:''};
+const ISH_DEF={ac:null,fuel:null,mode:'q',hIst:600,corr:25,hObs:0,t0:15,pmin:760,lvl:'m',anzT:'pct',anz:10,tech:5,navz:7,lit:null,dens:.78,o:[],terr:null,board:'',crew:''};
 function ishOf(r){ if(!r.ish) r.ish={}; for(const k in ISH_DEF) if(r.ish[k]===undefined) r.ish[k]=Array.isArray(ISH_DEF[k])?[]:ISH_DEF[k]; if(!r.ish.ac||!ACS.some(a=>a.id===r.ish.ac)) r.ish.ac=ACS[0].id; if(r.ish.fuel==null&&r.fuel0!=null) r.ish.fuel=Math.round(r.fuel0); const I=r.ish; if(acOf(I).rle&&!I.rle){ I.rle=1; if(I.anzT==='pct'&&+I.anz===10){ I.anzT='kg'; I.anz=150; } if(I.fuel==null||I.fuel===1200) I.fuel=r.fuel0=825; } if(!I.vm) I.vm=acOf(I).rle?'tab':'rt'; return I; }
 const ishKey=(r,I)=>'2|'+I.corr+'|'+routePts(r).map(p=>p.lat.toFixed(4)+','+p.lon.toFixed(4)).join(';');
 const ISHUI={rid:null,busy:false,open:null,ed:null};
@@ -118,12 +118,12 @@ function ishCalc(r){
     if(z>0) g.tod=z; prof.push([cumS+a,H]); if(z>0) prof.push([cumS+g.S-z,H]); h=he!=null?Math.min(H,he):H; g.h1=h; prof.push([cumS+g.S,h]);
     cumS+=g.S; cumT=g.t==null||cumT==null?null:cumT+g.t; rest=rest==null||g.Q==null?null:rest-g.Q; g.cumS=cumS; g.cumT=cumT; g.rest=rest; });
   /* 4. fuel balance */
-  const sum=c=>legs.reduce((s,g)=>s==null||g[c]==null?null:s+g[c],0), trip=sum('Q'), app=ac.appQ||0, unus=ac.unus||0, lastQ=legs[n-1].Qh;
+  const sum=c=>legs.reduce((s,g)=>s==null||g[c]==null?null:s+g[c],0), trip=sum('Q'), app=ac.appQ||0, unus=ac.unus||0, lastQ=legs[n-1].Qh, qT=(I.fuel||0)*(I.tech||0)/100, qN=(I.fuel||0)*(I.navz||0)/100;
   const anz=trip==null?null:I.anzT==='pct'?(trip+app)*(I.anz||0)/100:I.anzT==='min'?(lastQ==null?null:lastQ*(I.anz||0)/60):(I.anz||0);
-  const need=trip==null||anz==null?null:used0+trip+app+anz+unus, land=I.fuel==null||trip==null?null:I.fuel-used0-trip-app;
-  Object.assign(out,{legs,prof,S:cumS,T:cumT==null?null:cumT+(ac.appT||0)*60,ground:used0,trip,qUp:sum('qUp'),qDn:sum('qDn'),qCr:sum('qCr'),tUp:sum('tUp'),tDn:sum('tDn'),tCr:sum('tCr'),app,anz,unus,need,land,spare:need==null||I.fuel==null?null:I.fuel-need,tod:legs.reduceRight((s,g)=>s.done?s:g.tod?{v:s.v+g.tod,done:g.tod<g.S-1}:{v:s.v,done:true},{v:0}).v});
+  const need=trip==null||anz==null?null:used0+trip+app+anz+unus+qT+qN, land=I.fuel==null||trip==null?null:I.fuel-used0-trip-app;
+  Object.assign(out,{legs,prof,S:cumS,T:cumT==null?null:cumT+(ac.appT||0)*60,ground:used0,trip,qUp:sum('qUp'),qDn:sum('qDn'),qCr:sum('qCr'),tUp:sum('tUp'),tDn:sum('tDn'),tCr:sum('tCr'),app,anz,unus,qT,qN,need,land,landU:land==null?null:land-qT-qN,spare:need==null||I.fuel==null?null:I.fuel-need,tod:legs.reduceRight((s,g)=>s.done?s:g.tod?{v:s.v+g.tod,done:g.tod<g.S-1}:{v:s.v,done:true},{v:0}).v});
   /* 5. limit of return to the departure aerodrome */
-  if(I.fuel!=null&&need!=null){ const av=I.fuel-used0-app-anz-unus; let u=0,d=0,lim=null;
+  if(I.fuel!=null&&need!=null){ const av=I.fuel-used0-app-anz-unus-qT-qN; let u=0,d=0,lim=null;
     for(const g of legs){ const N=Math.max(2,Math.ceil(g.S/3000)); for(let j=1;j<=N;j++){ const f=j/N, p=interp(g.a.lat,g.a.lon,g.b.lat,g.b.lon,f), iv=inverse(p.lat,p.lon,pts[0].lat,pts[0].lon), bw=g.tas?windTri(iv.az1,g.tas,g.wd,g.ws):{gs:null}; if(!bw.gs) { lim=null; break; }
         const back=I.mode==='q'?g.q*iv.dist/1000*g.tas/bw.gs:g.Qh*iv.dist/bw.gs/3600; if(u+g.Q*f+back<=av) lim=d+g.S*f; } u+=g.Q; d+=g.S; }
     out.ret=lim; out.retAll=lim!=null&&lim>=cumS-10; }
@@ -145,6 +145,8 @@ const fi=v=>(v==null||!isFinite(v))?'—':String(Math.round(v)).replace(/\B(?=(\
 const fT=s=>{ if(s==null||!isFinite(s)) return '—'; s=Math.round(s); return Math.floor(s/3600)+':'+String(Math.floor(s%3600/60)).padStart(2,'0')+':'+String(s%60).padStart(2,'0'); };
 const f3=v=>v==null||!isFinite(v)?'—':String(Math.round(n360(v))%360).padStart(3,'0')+'°';
 
+const litOf=(c,q)=>q==null?null:q/(c.I.dens||.78), pcT=I=>String((I.tech||0)+(I.navz||0)).replace('.',',')+' %';
+
 /* ---------- screens ---------- */
 const inp=(on,k,v,lbl,ex='')=>`<label class="f"><span>${lbl}</span><input class="num" inputmode="decimal" data-on="${on}" data-k="${k}" value="${v==null?'':v}" ${ex}></label>`;
 function vIshr(){
@@ -158,12 +160,13 @@ function vIshr(){
   <div class="grid2" style="align-items:end"><label class="f"><span>${TR('Тип','Type')}</span>${sel('ish','ac',ac.id,ACS.map(a=>[a.id,a.name]))}</label><button class="btn" data-act="acEdit">${ac.rle?TR('Таблицы РЛЭ','Manual tables'):TR('Характеристики…','Performance…')}</button></div>
   <div class="actions" style="margin-top:8px"><button class="btn" data-act="acNew">+ ${TR('Другой самолёт (вписать вручную)','Another aircraft (enter by hand)')}</button></div>
   ${ac.rle?`<p class="note">${TR('Л-39: набор — таблица 6, горизонтальный полёт — таблица 4, снижение — таблица 7. Земля 70 кг, круг и посадка 50 кг за 7 мин, гарантийный запас 150 кг. Полная заправка 825 кг, с концевыми баками 975 кг.','L-39: climb from table 6, cruise from table 4, descent from table 7.')}</p>`:''}
-  <div class="grid2" style="margin-top:10px">${inp('ish','fuel',I.fuel,TR('Заправка, кг','Fuel on board, kg'),`placeholder="${ac.fuelMax||''}"`)}<label class="f"><span>${TR('Расход в ГП','Cruise fuel by')}</span>${sel('ish','mode',I.mode,[['q',TR('по километровому, q','per km')],['h',TR('по часовому, Q','per hour')]])}</label></div>
-  <div class="grid2" style="margin-top:10px"><label class="f"><span>${TR('Скорость в ГП','Cruise speed')}</span>${sel('ish','vm',I.vm,[['tab',TR('по таблице самолёта','from the aircraft table')],['rt',TR('из маршрута','from the route')]])}</label></div>
+  <h3>${TR('Топливо','Fuel')}</h3><div class="grid3">${inp('ish','lit',I.lit!=null?I.lit:I.fuel!=null?Math.round(I.fuel/I.dens):'',TR('Заправка, литры','Fuel, litres'))}${inp('ish','dens',I.dens,TR('Плотность, кг/л','Density, kg/l'))}${inp('ish','fuel',I.fuel,TR('Заправка, кг','Fuel on board, kg'),`placeholder="${ac.fuelMax||''}"`)}</div><p class="note">${TR('Впишите литры и плотность — килограммы посчитаются сами. Можно вписать сразу килограммы.','Enter litres and density, or kilograms.')}</p>
+  <div class="grid2">${inp('ish','tech',I.tech,TR('Технический запас, %','Technical reserve, %'))}${inp('ish','navz',I.navz,TR('Навигационный запас, %','Navigation reserve, %'))}</div>
+  <div class="grid2" style="margin-top:10px"><label class="f"><span>${TR('Расход в ГП','Cruise fuel by')}</span>${sel('ish','mode',I.mode,[['q',TR('по километровому, q','per km')],['h',TR('по часовому, Q','per hour')]])}</label><label class="f"><span>${TR('Скорость в ГП','Cruise speed')}</span>${sel('ish','vm',I.vm,[['tab',TR('по таблице самолёта','from the aircraft table')],['rt',TR('из маршрута','from the route')]])}</label></div>
   <h3>${TR('2. Условия и безопасная высота','2. Conditions & safe height')}</h3>
   <div class="grid3">${inp('ish','hIst',I.hIst,TR('Hист.без, м','Clearance, m'))}${inp('ish','corr',I.corr,TR('Полоса ±, км','Strip ±, km'))}${inp('ish','hObs',I.hObs,TR('Hискусств., м','Obstacles, m'))}
   ${inp('ish','t0',I.t0,TR('t у земли, °C','Ground t, °C'))}${inp('ish','pmin',I.pmin,TR('Pмин, мм рт. ст.','Min P, mm Hg'))}<label class="f"><span>${TR('Эшелоны','Levels')}</span>${sel('ish','lvl',I.lvl,[['m',TR('метры, 600','metric')],['ft','FL'],['300',TR('через 300 м','300 m')],['100',TR('через 100 м','100 m')]])}</label></div>
-  <div class="grid2" style="margin-top:10px">${inp('ish','anz',I.anz,TR('АНЗ','Reserve'))}<label class="f"><span>&nbsp;</span>${sel('ish','anzT',I.anzT,[['pct',TR('% от расхода','% of burn')],['kg',TR('кг','kg')],['min',TR('минут полёта','minutes')]])}</label></div>
+  <div class="grid2" style="margin-top:10px">${inp('ish','anz',I.anz,TR('АНЗ (гарантийный)','Final reserve'))}<label class="f"><span>&nbsp;</span>${sel('ish','anzT',I.anzT,[['pct',TR('% от расхода','% of burn')],['kg',TR('кг','kg')],['min',TR('минут полёта','minutes')]])}</label></div>
   <div id="ishOut">${ishOutHtml(r)}</div>`;
 }
 function ishOutHtml(r){
@@ -173,14 +176,15 @@ function ishOutHtml(r){
   ${c.warn.length?`<ul class="ishw">${c.warn.map(([k,x])=>`<li class="${k}">${esc(x)}</li>`).join('')}</ul>`:''}
   <h3>${TR('3. Итог','3. Result')}</h3>
   <div class="sum">${ln(TR('Расстояние','Distance'),f1(c.S/1000)+'<small>'+TR('км','km')+'</small>')}${ln(TR('Время полёта','Flight time'),fT(c.T))}${ln(TR('Посадка','Landing'),dep&&c.T!=null?fmtClock(new Date(+dep+c.T*1000)):'—')}
-  ${ln(TR('Q потребное','Fuel needed'),fi(c.need)+'<small>'+TR('кг','kg')+'</small>')}${ln(TR('Запас сверх','Spare'),fi(c.spare)+'<small>'+TR('кг','kg')+'</small>',c.spare!=null&&c.spare<0?'st-danger':'')}${ln(TR('Остаток на посадке','At landing'),fi(c.land)+'<small>'+TR('кг','kg')+'</small>',c.land!=null&&c.land<0?'st-danger':'')}
-  ${ln(TR('Начало снижения','Descent starts'),f1(c.tod/1000)+'<small>'+TR('км до КПМ','km to go')+'</small>')}${ln(TR('Рубеж возврата','Return limit'),c.retAll?TR('весь маршрут','whole route'):c.ret==null?'—':f1(c.ret/1000)+'<small>'+TR('км','km')+'</small>')}${ln(TR('Самолёт','Aircraft'),`<small style="font-size:.75em">${esc(c.ac.name)}</small>`)}</div>
+  ${ln(TR('Q потребное','Fuel needed'),fi(c.need)+'<small>'+TR('кг','kg')+'</small>')}${ln(TR('Запас сверх','Spare'),fi(c.spare)+'<small>'+TR('кг','kg')+'</small>',c.spare!=null&&c.spare<0?'st-danger':'')}${ln(TR('Остаток на посадке','At landing'),fi(c.land)+'<small>'+TR('кг','kg')+' · '+fi(litOf(c,c.land))+' '+TR('л','l')+'</small>',c.land!=null&&c.land<0?'st-danger':'')}
+  ${ln(TR('Запасы','Reserves')+` ${pcT(I)}`,fi(I.fuel==null?null:c.qT+c.qN)+'<small>'+TR('кг','kg')+' · '+fi(I.fuel==null?null:litOf(c,c.qT+c.qN))+' '+TR('л','l')+'</small>')}${ln(TR('Остаток без запасов','Left above reserves'),fi(c.landU)+'<small>'+TR('кг','kg')+' · '+fi(litOf(c,c.landU))+' '+TR('л','l')+'</small>',c.landU!=null&&c.landU<0?'st-danger':'')}
+  ${ln(TR('Снижение, до КПМ','Descent, to go'),f1(c.tod/1000)+'<small>'+TR('км','km')+'</small>')}${ln(TR('Рубеж возврата','Return limit'),c.retAll?TR('весь путь','whole route'):c.ret==null?'—':f1(c.ret/1000)+'<small>'+TR('км','km')+'</small>')}${ln(TR('Самолёт','Aircraft'),`<small style="font-size:.75em">${esc(c.ac.name)}</small>`)}</div>
   <h3>${TR('4. Лист расчёта','4. Calculation sheet')}</h3><p class="note">${TR('Нажмите на участок, чтобы задать ему свою высоту, скорость, ветер или расход.','Tap a leg to set its own height, speed, wind or fuel flow.')}</p>
   ${(k=>`<div class="ishp" style="--lw:${k.lw}px">${k.left}<div class="ishs">${k.body}</div></div>`)(ishSheet(r,c,{app:true,sel:ISHUI.open,lw:innerWidth<500?122:150,f:innerWidth<500?14:15}))}
   ${ISHUI.open!=null&&c.legs[ISHUI.open]?ishLegHtml(r,c.legs[ISHUI.open],I):''}
   <div class="actions" style="margin-top:10px"><button class="btn primary big" data-act="ishPrint">${TR('Бланк для печати','Printable form')}</button><button class="btn big" data-act="ishSafe">${TR('Везде безопасный эшелон','Use safe levels')}</button></div>
   <h3>${TR('5. Топливо, ветер, рубежи','5. Fuel, wind, limits')}</h3>${ishBoxes(r,c)}
-  <details class="ishh"><summary>${TR('Как это посчитано','How it is calculated')}</summary><p class="note">${TR('Hбез = Hист.без + Hрел + Hискусств. − ΔHt + ΔHp. Hрел — наивысшая точка в полосе по обе стороны от линии пути, включая развороты у ППМ. ΔHt = (t₀ − 15)·H/300 учитывается только в мороз, ΔHp = (760 − Pмин)·11. Безопасный эшелон — ближайший не ниже Hбез по правилу полукругов от МПУ.','')}</p><p class="note">${TR('Набор и снижение берутся из таблиц РЛЭ между двумя высотами; путь пересчитан на ветер. В ГП: Q = q·S штилевой или Q = Qч·t. Рубеж возврата — самое дальнее место, откуда хватает топлива вернуться по прямой на аэродром вылета с сохранением АНЗ.','')}</p><p class="note">${TR('Рельеф: открытые данные Terrain Tiles (SRTM и др.), шаг около 60 м. Искусственные препятствия в них не входят — впишите Hискусств. Расчёт вспомогательный: перед полётом сверьте его с картой и документами.','')}</p></details>`;
+  <details class="ishh"><summary>${TR('Как это посчитано','How it is calculated')}</summary><p class="note">${TR('Hбез = Hист.без + Hрел + Hискусств. − ΔHt + ΔHp. Hрел — наивысшая точка в полосе по обе стороны от линии пути, включая развороты у ППМ. ΔHt = (t₀ − 15)·H/300 учитывается только в мороз, ΔHp = (760 − Pмин)·11. Безопасный эшелон — ближайший не ниже Hбез по правилу полукругов от МПУ.','')}</p><p class="note">${TR('Набор и снижение берутся из таблиц РЛЭ между двумя высотами; путь пересчитан на ветер. В ГП: Q = q·S штилевой или Q = Qч·t. Рубеж возврата — самое дальнее место, откуда хватает топлива вернуться по прямой на аэродром вылета с сохранением АНЗ и запасов. Технический и навигационный запасы — это доли всей заправки; они вычитаются из неё и не расходуются. «Q ост» — сколько топлива будет в баках, «без запасов» — сколько из него можно израсходовать. Литры = килограммы : плотность.','')}</p><p class="note">${TR('Рельеф: открытые данные Terrain Tiles (SRTM и др.), шаг около 60 м. Искусственные препятствия в них не входят — впишите Hискусств. Расчёт вспомогательный: перед полётом сверьте его с картой и документами.','')}</p></details>`;
 }
 function ishLegHtml(r,g,I){ const o=(r.lo&&r.lo[g.i])||{}, u=I.o[g.i]||{}, wn=o.wd!=null?o.wd:r.wd;
   return `<div class="card"><b>${esc(g.a.name)} – ${esc(g.b.name)}</b><div class="grid3">
@@ -227,7 +231,7 @@ Object.assign(ACT,{
 const later=()=>{ save(); clearTimeout(ISHUI.t); ISHUI.t=setTimeout(ishRefresh,250); };
 Object.assign(ON,{
   ishRt:el=>{ ISHUI.rid=el.value; ISHUI.open=null; renderPanel(); },
-  ish:el=>{ const I=ishOf(curIsh()), k=el.dataset.k; if(k==='ac'){ I.ac=el.value; I.vm=null; saveAcs(); save(); renderPanel(); return; } if(['mode','lvl','anzT','vm'].includes(k)) I[k]=el.value; else{ const v=num(el.value); I[k]=v==null&&k!=='fuel'?ISH_DEF[k]:k==='corr'?clamp(v,1,50):v; if(k==='fuel'&&v!=null) curIsh().fuel0=v; } later(); },
+  ish:el=>{ const I=ishOf(curIsh()), k=el.dataset.k; if(k==='ac'){ I.ac=el.value; I.vm=null; saveAcs(); save(); renderPanel(); return; } if(['mode','lvl','anzT','vm'].includes(k)) I[k]=el.value; else if(['lit','dens','fuel'].includes(k)){ const v=num(el.value); if(k==='fuel') I.fuel=v==null?null:Math.max(0,v); else { I[k]=k==='dens'?v==null?.78:clamp(v,.6,1):v; if(k==='lit') I.fuel=v==null?null:Math.round(Math.max(0,v)*I.dens); else if(I.lit!=null) I.fuel=Math.round(I.lit*I.dens); } if(k==='fuel') I.lit=null; if(I.fuel!=null) curIsh().fuel0=I.fuel; fuSync('ish',k,I.fuel==null?null:Math.round(I.fuel/I.dens),I.fuel); } else{ const v=num(el.value); I[k]=v==null&&k!=='fuel'?ISH_DEF[k]:k==='corr'?clamp(v,1,50):k==='tech'||k==='navz'?clamp(v,0,50):v; } later(); },
   ishLo:el=>{ const r=curIsh(), i=+el.dataset.i, k=el.dataset.k, v=num(el.value); if(['obs','q','Qh'].includes(k)){ const I=ishOf(r); I.o[i]=Object.assign({},I.o[i],{[k]:v}); } else { r.lo=r.lo||[]; r.lo[i]=Object.assign({},r.lo[i],{[k]:v==null?null:k==='tas'||k==='ws'?v/3.6:k==='wd'?n360(v):v}); } save(); renderMap(); ishRefresh(); },
   acF:el=>{ const a=edAc(), k=el.dataset.k; a[k]=k==='name'?el.value:num(el.value); saveAcs(); }, acOk:el=>{ edAc().ok=el.checked; saveAcs(); renderPanel(); },
   acT:el=>{ const a=edAc(), t=a[el.dataset.t], q=t&&t[+el.dataset.i]; if(q){ q[+el.dataset.j]=num(el.value); saveAcs(); } }

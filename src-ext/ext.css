@@ -50,3 +50,6 @@
 .ckl summary{min-height:32px;font-size:16px}.ckl em{font-style:normal;color:var(--muted);font-weight:500;margin-left:6px}.ckl .toggle{font-size:15px;min-height:44px}.ckl .toggle input{flex:none}
 .cgt.wr td{white-space:normal}.lmt td:last-child{text-align:right;font-weight:600}
 @media(max-width:560px){.nmw .nomo{width:600px;max-width:none}}
+#fpick .fx{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:2px 10px;align-items:center;align-content:center;justify-content:flex-start;text-align:left;padding:4px 8px}#fpick .fx small{font-size:13px;font-weight:400;opacity:.8;text-transform:none;letter-spacing:0}
+@media (max-width:400px){#ishOut .ishx td,#ishOut .ishx th{padding:8px}#ishOut .ishx table:last-child .n{white-space:normal}#ishOut .ishx{font-size:14px}}
+@media (max-width:340px){#ishOut .ishx td,#ishOut .ishx th{padding:7px 5px}}

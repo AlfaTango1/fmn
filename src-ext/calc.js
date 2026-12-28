@@ -20,7 +20,7 @@ const WB={empty:[3395,.553],p1:[80,-2.474],p2:[80,-.973],main:.608,tip:.588,b:2.
 function wbCalc(C,fuel){ const A=[WB.empty,[C.m1,WB.p1[1]]]; if(C.crew===2) A.push([C.m2,WB.p2[1]]); A.push([Math.min(fuel,825),WB.main]); if(fuel>825) A.push([fuel-825,WB.tip]); A.push(...WB.load[C.load][1]); if(C.om) A.push([C.om,C.ox||0]);
   const m=A.reduce((s,q)=>s+q[0],0), x=A.reduce((s,q)=>s+q[0]*q[1],0)/m, dn=x/WB.b*100; return {m,dn,up:dn+WB.up}; }
 
-const CALC_DEF={rid:null,t:15,p:760,wd:null,ws:0,end:null,hdg:null,len:null,crew:2,m1:80,m2:80,load:'none',om:null,ox:null,fuel:null,surf:'bet',src:''};
+const CALC_DEF={rid:null,t:15,p:760,wd:null,ws:0,end:null,hdg:null,len:null,crew:2,m1:80,m2:80,load:'none',om:null,ox:null,fuel:null,flit:null,dens:null,surf:'bet',src:''};
 const calcC=()=>{ const c=CFG.calc=CFG.calc||{}; for(const k in CALC_DEF) if(c[k]===undefined) c[k]=CALC_DEF[k]; return c; };
 const adNear=p=>{ let ad=null,d=6000; if(p) LIB.ads.forEach(a=>{ if(a.lat==null) return; const s=inverse(p.lat,p.lon,a.lat,a.lon).dist; if(s<d&&(a.rwys||[]).length){ d=s; ad=a; } }); return ad; };
 function calcCtx(){ const C=calcC(), r=Rt(C.rid)||Rt(FLY.routeId)||MS.routes[0]||null, p=r?routePts(r)[0]:null, ad=adNear(p);

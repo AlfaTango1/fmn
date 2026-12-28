@@ -1,0 +1,87 @@
+/* ---------- «Расчёт времени выхода»: from the start of the take-off run to the chosen point of the route ----------
+   Run: nomogram. To 25 m: 1,4 of the run (flight manual). 25–100 m: maximum power, 10 m/s on average, 290 km/h.
+   Then nominal power: half of the excess power goes to speed until 400 km/h IAS, then table 1.
+   Check with table 6 of the manual: 2000 m three minutes after the start of the run. */
+const TEX_DEF={k:null,x1:4,side:'a',bank:30,H:null,V:null}, texOf=r=>r.tex=Object.assign({},TEX_DEF,r.tex);
+const texK=r=>{ const n=routePts(r).length-1, k=r.tex&&r.tex.k!=null?r.tex.k:1; return clamp(k,1,Math.max(1,n)); };
+const hms=(d,s=true)=>{ if(!d||!isFinite(d)) return '—'; const u=CFG.tz==='utc', z=v=>String(v).padStart(2,'0'); return z(u?d.getUTCHours():d.getHours())+':'+z(u?d.getUTCMinutes():d.getMinutes())+(s?':'+z(u?d.getUTCSeconds():d.getSeconds()):''); };
+/* clock time "HH:MM[:SS]" nearest to the given moment */
+function clockAt(s,near=Date.now()){ if(!s) return null; const [h,m,c]=s.split(':').map(Number); if(!isFinite(h)||!isFinite(m)) return null; const d=new Date(near); if(CFG.tz==='utc') d.setUTCHours(h,m,c||0,0); else d.setHours(h,m,c||0,0); let x=+d; while(x-near>432e5) x-=864e5; while(near-x>432e5) x+=864e5; return new Date(x); }
+
+/* turn from heading h at the point P1 to the straight line into T: {R,phi,side,l} ; null when T lies inside the circle */
+function turnTo(h,b,D,R,side){ let q=((b-h+540)%360)-180; const s=side==='R'?1:side==='L'?-1:q<0?-1:1, a=q*s*Math.PI/180, x=D*Math.sin(a), y=D*Math.cos(a), w=Math.hypot(x-R,y); if(w<=R) return null;
+  const l=Math.sqrt(w*w-R*R); let f=(Math.atan2(x-R,y)+Math.PI/2-Math.atan2(l,R))*180/Math.PI; f=((f%360)+360)%360; if(f>359.99) f=0; return {R,phi:f,s,l}; }
+
+function texCalc(A,Vset){ const r=A.r, C=A.C, X=texOf(r), pts=routePts(r), k=texK(r), W=[]; if(pts.length<2) return null; const c=A.c, el=A.ad&&A.ad.elev!=null?A.ad.elev:pts[0].elev||0, gr=A.D-A.L;
+  const E=A.ad&&A.end?rwyEndsLL(A.ad).find(e=>e.des===A.end.des):null; let P0=E?E.thr:pts[0], h=C.hdg!=null?n360(C.hdg+(A.ad?adVar(A.ad):routeVar(r))):E?E.crs:null;
+  if(h==null){ h=inverse(P0.lat,P0.lon,pts[1].lat,pts[1].lon).az1; W.push(['warn',TR('Курс взлёта не указан — разворот не учтён. Впишите курс взлёта.','No take-off heading: the turn is ignored.')]); }
+  const len=A.len||2500; if(!A.len) W.push(['warn',TR('Длина ВПП не указана — взято 2500 м.','No runway length: 2500 m is used.')]); if(A.len&&A.L>A.len) W.push(['danger',TR(`Разбег ${fi(A.L)} м больше длины ВПП.`,'The run is longer than the runway.')]);
+  const L=i=>{ const g=c&&c.legs[i], p=legParams(r,i); return {H:Math.max(el+100,X.H!=null?X.H:g?g.H:p.alt!=null?p.alt:1000), V:Vset||(X.V!=null?X.V/3.6:g&&g.tas||p.tas||400/3.6), wd:p.wd, ws:p.ws||0}; };
+  const gsOn=(crs,V,p)=>{ const w=windTri(crs,V,p.wd,p.ws); return w.gs||V; }, up=H=>Math.min(tasOf(vI,H).w,500)/3.6; let vI=290;
+  const S=[], prof=[[0,el]]; let s=0,t=0,H=el, top=null; const row=(n,ds,dt,x)=>{ S.push({n,S:ds,t:dt,H,x}); }, put=()=>prof.push([s/1000,H]);
+  /* take-off */
+  const kD=1/Math.sqrt(airAt(el,C.t).D), v0=Math.max(20,A.Vto*kD/3.6-A.u), t0=2*A.L/v0; s+=A.L; t+=t0; put(); row(TR('Разбег','Take-off run'),A.L,t0);
+  const vA=Math.max(20,(A.Vto+250)/2*kD/3.6-A.u), vB=Math.max(20,290*kD/3.6-A.u), t1=gr/vA+7.5; const s1=gr+7.5*vB; s+=s1; t+=t1; H=el+100; put(); row(TR('До высоты 100 м, максимальный режим','To 100 m, maximum power'),s1,t1);
+  /* flight along a piece of the path: climb at nominal power while below H of the leg */
+  const fly=(D,crs,p)=>{ let left=D, tt=0; while(left>.5){ if(H<p.H-.5){ const ac=vI<400, vy=Math.max(.5,linC(RLE.climb,H,1))*(ac?.5:1), va=up(H), w=gsOn(crs(D-left),va,p); let dt=Math.min(1,(p.H-H)/vy); if(w*dt>left) dt=left/w; H+=vy*dt; if(ac) vI=Math.min(400,vI+vy*9.81/va*dt*3.6*290/tasOf(290,H).w); left-=w*dt; s+=w*dt; t+=dt; tt+=dt; if(H>=p.H-.5){ H=p.H; if(!top) top={s,t,H}; put(); } else if(Math.floor(t)%8===0) put(); }
+      else { H=p.H; const w=gsOn(crs(D-left),p.V,p), d=D>left||left<200?Math.min(left,200):left; const q=crs(0)===crs(D)?left:d; tt+=q/w; t+=q/w; s+=q; left-=q; } } put(); return tt; };
+  const p1=L(0), SX=len+X.x1*1000, d1=SX-s; let tS=0; if(d1>0) tS=fly(d1,()=>h,p1); else W.push(['danger',TR('Первый разворот слишком близко: к нему самолёт не наберёт 100 м.','The first turn is too close.')]);
+  row(TR('По прямой до первого разворота','Straight to the first turn'),Math.max(0,d1),tS);
+  /* first turn onto the first point */
+  const q1=direct(P0.lat,P0.lon,h,Math.max(SX,s)), T=pts[1], iv=inverse(q1.lat,q1.lon,T.lat,T.lon), Vt=H<p1.H-.5?up(H):p1.V, R=Vt*Vt/(9.81*Math.tan((X.bank||30)*Math.PI/180)), F=turnTo(h,iv.az1,iv.dist,R,X.side); let l=iv.dist, cr=iv.az1;
+  if(F){ const a=F.R*F.phi*Math.PI/180; cr=n360(h+F.s*F.phi); if(a>1){ const tt=fly(a,x=>h+F.s*F.phi*x/a,p1); row(TR(`Разворот ${F.s>0?'вправо':'влево'} на ${fi(F.phi)}°, радиус ${f1(R/1000)} км`,`Turn ${F.s>0?'right':'left'} ${fi(F.phi)}°`),a,tt); } l=F.l; }
+  else W.push(['danger',TR('Точка выхода слишком близко к первому развороту: одним разворотом на неё не выйти. Взято расстояние по прямой.','The point is too close to the first turn.')]);
+  row(TR('Путь до точки','To')+' '+esc(T.name),l,fly(l,()=>cr,p1));
+  for(let i=2;i<=k;i++){ const a=pts[i-1],b=pts[i],q=inverse(a.lat,a.lon,b.lat,b.lon); row(TR('Путь до точки','To')+' '+esc(b.name),q.dist,fly(q.dist,()=>q.az1,L(i-1))); }
+  const last=L(k-1); if(H<last.H-1) W.push(['warn',TR(`До точки выхода самолёт наберёт только ${fi(H)} м из ${fi(last.H)} м.`,`Only ${fi(H)} m is reached.`)]);
+  return {r,X,k,pt:pts[k],S,T:t,D:s,prof,top,H,W,p:last,el,h,wS:s-SX}; }
+
+/* speed for the level part of the route that brings the aircraft to the point after T seconds */
+function texSpeed(A,T){ const f=V=>texCalc(A,V/3.6).T, a=200,b=900; if(f(b)>T) return {V:b,out:1}; if(f(a)<T) return {V:a,out:-1}; let lo=a,hi=b; for(let i=0;i<18;i++){ const m=(lo+hi)/2; if(f(m)>T) lo=m; else hi=m; } return {V:(lo+hi)/2,out:0}; }
+
+const TIN=(k,v,l,st)=>`<label class="f"><span>${l}</span><input class="num" type="time"${st?' step="1"':''} data-on="tex" data-k="${k}" value="${v||''}"></label>`, NIN=(k,v,l,ex='')=>inp('tex',k,v,l,ex);
+PG.tex=[['Расчёт времени выхода','Time over a point'],['Когда самолёт выйдет на точку и какую скорость держать','When and at what speed'],K=>{ const r=K.r; if(!r||routePts(r).length<2) return `<p class="note">${TR('Сначала создайте маршрут из двух или более точек.','Create a route first.')}</p><div class="fpa"><button class="btn primary" data-act="homeGo" data-k="routes">${TR('К маршрутам','Routes')}</button></div>`;
+    const X=texOf(r), pts=routePts(r), k=texK(r), sel=(q,v,a)=>`<select data-on="tex" data-k="${q}">${a.map(([x,l])=>`<option value="${x}"${String(x)===String(v)?' selected':''}>${esc(l)}</option>`).join('')}</select>`, u=CFG.tz==='utc'?' UTC':'';
+    let g=null; try{ g=ishCalc(r).legs[k-1]; }catch(e){}
+    return `${inRt(K)}<div class="grid2" style="margin-top:10px"><label class="f"><span>${TR('Точка выхода','Point')}</span>${sel('k',k,pts.slice(1).map((p,i)=>[i+1,p.name]))}</label>${TIN('dep',r.dep,TR('Время вылета','Take-off time')+u)}</div>
+    <div class="grid2">${TIN('set',r.texSet,TR('Заданное время выхода','Set time over the point')+u,1)}${NIN('x1',X.x1,TR('Первый разворот от порога ВПП, км','First turn from the runway end, km'))}</div><p class="note">${TR('Заданное время вписывайте, если на точку надо выйти точно в срок. Расстояние до разворота — от дальнего порога ВПП.','The distance is counted from the far end of the runway.')}</p>
+    <div class="grid2">${NIN('H',X.H,TR('Высота маршрута, м','Route height, m'),`placeholder="${g?Math.round(g.H):''}"`)}${NIN('V',X.V,TR('Скорость на маршруте, км/ч (истинная)','Route speed, km/h (TAS)'),`placeholder="${g&&g.tas?Math.round(g.tas*3.6):''}"`)}</div>
+    <details class="ishh"><summary>${TR('Разворот: сторона и крен','Turn: side and bank')}</summary><div class="grid2"><label class="f"><span>${TR('Сторона','Side')}</span>${sel('side',X.side,[['a',TR('ближайшая','shortest')],['L',TR('влево','left')],['R',TR('вправо','right')]])}</label>${NIN('bank',X.bank,TR('Крен, °','Bank, °'))}</div></details>
+    <details class="ishh"><summary>${TR('Полоса, погода и масса (для длины разбега)','Runway, weather, mass')}</summary>${inRw(K)}<h3>${TR('Погода','Weather')}</h3>${inWx(K)}<h3>${TR('Загрузка','Load')}</h3>${inLd(K)}</details>`; },
+  A=>{ if(!A.r||routePts(A.r).length<2) return ''; let q; try{ q=texCalc(A); }catch(e){ return `<p class="note">${TR('Не хватает данных для расчёта.','Not enough data.')}</p>`; } const r=A.r, dep=clockAt(r.dep), tx=dep?new Date(+dep+q.T*1000):null, km=TR('км','km'), m=TR('м','m'); if(r.tex.T!==Math.round(q.T)){ r.tex.T=Math.round(q.T); save(); }
+    let o=`<h3>${TR('Результат','Result')}</h3><p class="cgv sy">${TR('Время выхода на','Time over')} ${esc(q.pt.name)}: ${tx?hms(tx):TR('впишите время вылета','enter the take-off time')}</p><div class="sum">${ln3(TR('От начала разбега','From the start'),fMin(q.T))}${ln3(TR('Путь','Distance'),f1(q.D/1000)+`<small>${km}</small>`)}${ln3(TR('Разбег','Run'),fi(A.L)+mm())}${ln3(TR('Высота набрана','Height reached'),q.top?fMin(q.top.t)+`<small>${f1(q.top.s/1000)} ${km}</small>`:'—')}</div>`;
+    if(r.texSet){ const set=clockAt(r.texSet,dep?+dep+q.T*1000:Date.now()), lv=new Date(+set-q.T*1000); o+=`<h3>${TR('Выход точно в','To be over at')} ${hms(set)}</h3>`;
+      if(dep){ const left=(set-dep)/1000, v=left>0?texSpeed(A,left):{V:900,out:1}, H=q.p.H, W=gsAt(q,v.V/3.6)*3.6, i=iasOf(v.V,H), hi=linC(RLE.vmax,H,1), bad=v.out||i>hi+2||i<200, df=Math.round((set-tx)/1000);
+        o+=say(bad,v.out>0||i>hi+2?TR('Не успеть: нужна скорость больше допустимой. Вылетайте раньше.','Cannot arrive in time: take off earlier.'):v.out<0||i<200?TR('Слишком рано: нужна скорость меньше 200 км/ч. Вылетайте позже.','Too early: take off later.'):TR(`Держать ${fi(i)} км/ч по прибору`,`Hold ${fi(i)} km/h IAS`));
+        if(!v.out) o+=`<div class="sum">${ln3(TR('Потребная путевая','Ground speed needed'),fi(W)+kmh())}${ln3(TR('Истинная','TAS'),fi(v.V)+kmh())}${ln3(TR('По прибору','IAS'),fi(i)+kmh(),bad?'st-danger':'')}</div>`; o+=`<p class="note">${Math.abs(df)<1?TR('С плановой скоростью выход точно в срок.','On time.'):df>0?TR(`С плановой скоростью выход раньше на ${fMin(df)}.`,`Early by ${fMin(df)}.`):TR(`С плановой скоростью выход позже на ${fMin(-df)}.`,`Late by ${fMin(-df)}.`)}</p>`; }
+      o+=`<p class="note">${TR(`Чтобы лететь с плановой скоростью ${fi(q.p.V*3.6)} км/ч, начинайте разбег в <b>${hms(lv)}</b>.`,`With the planned speed start the run at ${hms(lv)}.`)}</p>`; }
+    const xm=niceUp(q.D/1000), ym=Math.max(500,niceUp(Math.max(...q.prof.map(p=>p[1]))*1.15)); let cs=0, ct=0;
+    return wl(q.W)+o+`<div class="fpa"><button class="btn primary" data-act="texFld">${TR('Показать на карте в полёте','Show on the map in flight')}</button></div><p class="note">${TR('Вверху карты появятся: заданное и фактическое время выхода, фактическая и потребная скорость. До точки программа показывает расчётное время по текущей скорости, после точки — фактическое.','Adds four data fields to the map.')}</p>
+    <h3>${TR('Как складывается время','Step by step')}</h3>${tbl([TR('Этап','Stage'),TR('Путь, км','km'),TR('Время','Time'),TR('H, м','H, m'),TR('Всего','Total')],q.S.map(e=>{ ct+=e.t; return [e.n,f1(e.S/1000),fMin(e.t),fi(e.H),fMin(ct)]; }),'wr')}
+    ${plot({x:[0,xm,xm/5],y:[0,ym,ym/5],xl:TR('путь, км','distance, km'),yl:TR('высота, м','height, m'),L:[{p:q.prof}],P:q.top?[q.top.s/1000,q.top.H]:null})}
+    ${how(HOW(),[TR('Разбег берётся по номограмме РЛЭ для вашей погоды, массы и полосы. Время разбега = 2 × длина : скорость отрыва.',''),TR('После отрыва до 25 м — 1,4 длины разбега (РЛЭ), дальше до 100 м — максимальный режим, в среднем 10 м/с.',''),TR('На 100 м двигатель переводится на номинальный режим. Сначала самолёт разгоняется до 400 км/ч по прибору и набирает вдвое медленнее, потом вертикальная скорость — по таблице 1 РЛЭ. Истинная скорость в наборе — не больше 500 км/ч. Проверка: 2000 м набираются за 3 минуты от начала разбега, как в таблице 6.',''),TR('Прямая до первого разворота = длина ВПП + удаление разворота от её дальнего порога. Затем разворот с заданным креном сразу на точку.',''),TR('После набора высоты самолёт летит со скоростью маршрута. Ветер по высотам берётся из маршрута, на разбеге — из погоды.',''),TR('Развороты на следующих ППМ не учтены: это несколько секунд на каждый. В ИШР время до точки немного другое: там участок считается по прямой от аэродрома, по средним таблицам, без разбега и первого разворота.','')])}`; }];
+const niceUp=v=>{ const p=Math.pow(10,Math.floor(Math.log10(v||1))); return [1,1.5,2,2.5,3,4,5,6,8,10].find(q=>q*p>=v*1.02)*p; }, gsAt=(q,V)=>{ const g=routeLegs(q.r)[q.k-1], w=windTri(g.tc,V,q.p.wd,q.p.ws); return w.gs||V; };
+ACT.texFld=()=>{ const F=CFG.fields, N=['TXS','TXF','GSF','GSN'], keep=F.filter(k=>!N.includes(k)&&k!=='GS').slice(0,4); CFG.fields=[...keep,...N]; saveCfg(); const r=calcCtx().r; if(r&&!FLY.routeId){ FLY.routeId=r.id; FLY.leg=1; renderMap(); } if(!FLY.hud){ FLY.hud=true; showHud(); } renderFields(); if(isPhone()) setSheet('min'); toast(TR('Четыре поля добавлены вверху карты.','Four fields were added.')); };
+ON.tex=el=>{ const r=calcCtx().r; if(!r) return; const X=texOf(r), k=el.dataset.k; if(k==='dep') r.dep=el.value; else if(k==='set') r.texSet=el.value; else if(k==='k'){ X.k=+el.value; EXT.rid=null; } else if(k==='side') X.side=el.value; else { const v=num(el.value); X[k]=v==null?TEX_DEF[k]:k==='bank'?clamp(v,5,60):k==='x1'?clamp(v,0,60):k==='V'?clamp(v,200,900):clamp(v,100,11500); } save(); if(k==='k') renderPanel(); else calcRe(); }; LIVE.add('tex');
+
+/* ---------- in flight: time over the exit point, speed needed, times of the next and the last point ---------- */
+const EXT={rid:null,k:0,leg:0,min:null,tm:0,at:null};
+function exitNow(){ const r=Rt(FLY.routeId); if(!r) return null; const pts=routePts(r); if(pts.length<2) return null; const k=texK(r), n=FLY.nav||{}, p=FLY.pos;
+  if(EXT.rid!==r.id||EXT.k!==k||FLY.leg<EXT.leg) Object.assign(EXT,{rid:r.id,k,min:null,at:null}); EXT.leg=FLY.leg;
+  let rem=null; if(p){ const d=inverse(p.lat,p.lon,pts[k].lat,pts[k].lon).dist, ti=n.tgt?pts.findIndex(q=>q.id===n.tgt.id):-1, i=FLY.direct?ti:FLY.leg; rem=d; if(i>=1&&i<k&&n.dist!=null){ const L=routeLegs(r); rem=inverse(p.lat,p.lon,pts[i].lat,pts[i].lon).dist; for(let j=i;j<k;j++) rem+=L[j].dist; }
+    if(EXT.at==null&&FLY.gs>15&&(i===k||i>k)&&d<3000&&(EXT.min==null||d<EXT.min)){ EXT.min=d; EXT.tm=Date.now(); }
+    if(EXT.at==null&&EXT.min!=null&&(i>k||d>EXT.min+150)){ EXT.at=EXT.tm; r.texAt=EXT.at; toast(TR(`Выход на ${pts[k].name}: ${hms(new Date(EXT.at))}`,`Over ${pts[k].name}: ${hms(new Date(EXT.at))}`)); } }
+  const past=FLY.leg>k&&EXT.at==null, set=clockAt(r.texSet), left=set?(set-Date.now())/1000:null; return {r,k,pt:pts[k],rem,past,set,left,at:EXT.at?new Date(EXT.at):null}; }
+const FXN={TXS:['Т вых зад','EXIT SET','Заданное время выхода','Set time over the exit point'],TXF:['Т вых факт','EXIT ACT','Фактическое время выхода (до точки — расчётное)','Actual time over the exit point'],GSF:['W факт','GS ACT','Фактическая путевая скорость','Actual ground speed'],GSN:['W потр','GS REQ','Потребная скорость для выхода вовремя','Ground speed needed'],TNX:['Т ППМ','T NEXT','Время выхода на следующий ППМ','Time over the next point'],TKN:['Т КПМ','T FINAL','Время выхода на конечный пункт (КПМ)','Time over the last point']};
+Object.entries(FXN).forEach(([k,v])=>{ FLD_LBL.RU[k]=v[0]; FLD_LBL.EN[k]=v[1]; if(!FLD_KEYS.includes(k)) FLD_KEYS.push(k); });
+{ const fv=fieldVal; fieldVal=function(k){ if(!FXN[k]) return fv(k); const n=FLY.nav||{}, mv=FLY.pos&&FLY.gs>15, kt=v=>sm(Math.round(spdOut(v)),spdU()); let val='—', cls='', est=0; const plan=x=>sm(hms(x,false),TR('план','plan'));
+    if(k==='GSF'){ if(FLY.pos&&FLY.gs!=null) val=kt(FLY.gs); }
+    else if(k==='TNX'||k==='TKN'){ const e=k==='TNX'?n.eta:n.etaDest; if(mv&&e) val=hms(e,false); else { const r=Rt(FLY.routeId); if(r&&r.dep){ const L=routeLegs(r), g=L[k==='TNX'?clamp(FLY.leg,1,L.length)-1:L.length-1]; if(g&&g.eta) val=plan(g.eta); } } }
+    else { const x=exitNow(); if(x){
+      if(k==='TXS'){ if(x.set){ val=hms(x.set); cls='mag'; } }
+      else if(k==='TXF'){ if(x.at){ val=hms(x.at); cls='grn'; } else if(!x.past&&mv&&x.rem!=null) { val=hms(new Date(Date.now()+x.rem/FLY.gs*1000)); est=1; } else if(!x.past&&x.r.dep&&x.r.tex&&x.r.tex.T) { val=hms(new Date(+clockAt(x.r.dep)+x.r.tex.T*1000)); est=1; } }
+      else if(k==='GSN'&&x.set&&!x.at&&!x.past&&mv&&x.rem!=null){ if(x.left<=1){ val=TR('ОПОЗД','LATE'); cls='red'; } else { const w=x.rem/x.left, H=FLY.pos.alt||0, hi=tasOf(linC(RLE.vmax,clamp(H,0,10000),1),clamp(H,0,10000)).w/3.6; if(w>400) { val=TR('ОПОЗД','LATE'); cls='red'; } else { val=kt(w); cls=w>hi||w<200/3.6?'red':Math.abs(w-FLY.gs)>FLY.gs*.05?'amb':'grn'; } } } } }
+    return {lbl:est?TR('Т вых расч','EXIT EST'):FLD_LBL[L10()][k],val,cls}; };
+  const op=openFieldPick; openFieldPick=function(i){ op(i); const el=$('#fpick'); Object.entries(FXN).forEach(([k,v])=>{ const b=el.querySelector(`[data-k="${k}"]`); if(b){ b.classList.add('fx'); b.innerHTML=`<b>${b.innerHTML}</b><small>${TR(v[2],v[3])}</small>`; } }); };
+  const nu=navUpdate; navUpdate=function(){ nu(); try{ exitNow(); }catch(e){} }; }
+setInterval(()=>{ if(FLY.hud&&CFG.fields.some(k=>FXN[k])) renderFields(); },1000);
